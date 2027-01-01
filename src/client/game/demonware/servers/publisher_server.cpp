@@ -187,8 +187,7 @@ namespace demonware
 	std::optional<std::string> load_publisher_file(const std::string& name)
 	{
 		static const std::map<std::string, int> resources{
-			{"1_manifest_patch_pc_8.19.txt", DW_MANIFEST}, {"1907_pack_patch_pc_8.19.bin", DW_PACKPATCHBIN},
-			{"pack_patch_pc_8.19.bin", DW_PACKPATCHBIN}, {"unified_large_playlist_tu19.aggr", DW_PLAYLIST}};
+			{"unified_large_playlist_tu19.aggr", DW_PLAYLIST}};
 		const auto found = resources.find(name);
 		if (found == resources.end()) return std::nullopt;
 		auto content = utils::nt::load_resource(found->second);
