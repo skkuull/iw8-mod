@@ -1,0 +1,569 @@
+#include <std_include.hpp>
+#include "loader/component_loader.hpp"
+
+#include "party.hpp"
+
+#include "game/game.hpp"
+
+#include "game/engine/qcommon/com_frontend_scene.hpp"
+
+#include "command.hpp"
+#include "console.hpp"
+#include "network.hpp"
+#include "scheduler.hpp"
+
+#include <utils/cryptography.hpp>
+#include <utils/hook.hpp>
+#include <utils/info_string.hpp>
+#include <utils/string.hpp>
+
+namespace party
+{
+	namespace
+	{
+		connection_state server_connection_state{};
+
+		std::string get_dvar_string(const char* name)
+		{
+			const auto* dvar = game::Dvar_FindVar(name);
+			return dvar && dvar->current.string ? dvar->current.string : "";
+		}
+
+		bool get_dvar_bool(const char* name)
+		{
+			const auto* dvar = game::Dvar_FindVar(name);
+			return dvar && dvar->current.enabled;
+		}
+
+		std::string to_hex(const void* data, const size_t size)
+		{
+			static constexpr char digits[] = "0123456789abcdef";
+
+			std::string result;
+			result.reserve(size * 2);
+
+			for (auto i = 0u; i < size; ++i)
+			{
+				const auto byte = static_cast<const uint8_t*>(data)[i];
+				result.push_back(digits[byte >> 4]);
+				result.push_back(digits[byte & 0xF]);
+			}
+
+			return result;
+		}
+
+		bool from_hex(const std::string& str, void* data, const size_t size)
+		{
+			if (str.size() != size * 2)
+			{
+				return false;
+			}
+
+			for (auto i = 0u; i < size; ++i)
+			{
+				const auto byte = str.substr(i * 2, 2);
+				if (!std::isxdigit(static_cast<unsigned char>(byte[0])) || !std::isxdigit(static_cast<unsigned char>(byte[1])))
+				{
+					return false;
+				}
+
+				static_cast<uint8_t*>(data)[i] = static_cast<uint8_t>(std::strtoul(byte.data(), nullptr, 16));
+			}
+
+			return true;
+		}
+
+		// The host's game session (address and Demonware security id/key) that clients join through
+		const game::XSESSION_INFO* get_host_session_info()
+		{
+			auto* party = game::SV_MainMP_GetServerLobby();
+			if (!party)
+			{
+				return nullptr;
+			}
+
+			const auto* session = *static_cast<uint8_t**>(party); // PartyData::session
+			if (!game::Session_IsValid(session))
+			{
+				return nullptr;
+			}
+
+			return reinterpret_cast<const game::XSESSION_INFO*>(session + 4); // SessionData::sessionInfo
+		}
+
+		int get_client_count()
+		{
+			auto count = 0;
+			for (auto i = 0u; i < *game::svs_numclients; ++i)
+			{
+				const auto& ent = (*game::g_entities)[i];
+				if (ent.client && ent.client->sess.connected != game::CON_DISCONNECTED)
+				{
+					++count;
+				}
+			}
+
+			return count;
+		}
+
+		void perform_game_initialization(const int max_clients)
+		{
+			game::Dvar_SetInt(game::Dvar_FindVar("ui_maxclients"), max_clients);
+			game::Dvar_SetInt(game::Dvar_FindVar("party_maxplayers"), max_clients);
+			game::Dvar_SetBool(game::Dvar_FindVar("xblive_privatematch"), true);
+
+			// Host a private party with the local player in it, so the server and the
+			// match scripts know the host (Party_StopParty, Party_Awake, PartyHost_StartParty)
+			utils::hook::invoke<void>(0x1415E4910); // CL_MainMP_StartPrivateMatchHost_f
+
+			command::execute("uploadstats", true);
+		}
+
+		void start_map_for_party(const std::string& mapname)
+		{
+			auto* gametype = game::Dvar_FindVar("ui_gametype");
+			auto* clients = game::Dvar_FindVar("ui_maxclients");
+			auto* hardcore = game::Dvar_FindVar("ui_tactical");
+			auto* frame_duration = game::Dvar_FindVar("ui_serverFrameDuration");
+			const auto agent_count = game::get_max_agents(gametype->current.string);
+
+			if (game::Com_FrontEnd_IsInFrontEnd())
+			{
+				utils::hook::invoke<void>(0x1410C74E0); // Com_FrontEndScene_ShutdownAndDisable
+			}
+
+			game::SV_CmdsMP_StartMapForParty(
+				mapname.data(),
+				gametype->current.string,
+				clients->current.integer,
+				agent_count,
+				frame_duration->current.integer,
+				hardcore->current.enabled,
+				false,
+				false);
+		}
+
+		std::string clean_name(const char* name)
+		{
+			std::string result;
+			for (auto* c = name; *c; ++c)
+			{
+				if (*c == '^' && c[1] >= '0' && c[1] <= '9')
+				{
+					++c;
+					continue;
+				}
+
+				result.push_back(*c);
+			}
+
+			return result;
+		}
+
+		void kick_client(const int client_num, const std::string& reason)
+		{
+			scheduler::once([client_num, reason]()
+			{
+				game::SV_CmdsMP_KickClientNum(client_num, reason.data(), false);
+			}, scheduler::pipeline::server);
+		}
+
+		void connect_to_party(const game::XSESSION_INFO& session, const std::string& mapname, const std::string& gametype,
+			const int sv_maxclients, const bool private_match)
+		{
+			if (game::Com_GameMode_GetActiveGameMode() != game::GAME_MODE_MP)
+			{
+				return;
+			}
+
+			if (game::Live_SyncOnlineDataFlags(0) != 0)
+			{
+				scheduler::once([=]()
+				{
+					connect_to_party(session, mapname, gametype, sv_maxclients, private_match);
+				}, scheduler::pipeline::main, 1s);
+				return;
+			}
+
+			game::Dvar_SetInt(game::Dvar_FindVar("ui_maxclients"), sv_maxclients);
+			game::Dvar_SetInt(game::Dvar_FindVar("party_maxplayers"), sv_maxclients);
+			game::Dvar_SetBool(game::Dvar_FindVar("xblive_privatematch"), private_match);
+
+			command::execute(utils::string::va("seta ui_mapname %s", mapname.data()), true);
+			command::execute(utils::string::va("seta ui_gametype %s", gametype.data()), true);
+
+			// the game keeps using the session while it connects
+			static game::XSESSION_INFO session_info{};
+			session_info = session;
+
+			game::CL_MainMP_ConnectAndPreloadMap(0, &session_info, mapname.data(), gametype.data());
+		}
+
+		void info_response_error(const std::string& error)
+		{
+			console::error("%s\n", error.data());
+		}
+	}
+
+	void connect(const game::netadr_t& target)
+	{
+		server_connection_state.host = target;
+		server_connection_state.challenge = utils::cryptography::random::get_challenge();
+		server_connection_state.hostDefined = true;
+
+		console::info("Connecting to %s...\n", network::net_adr_to_string(target));
+
+		network::send(target, "getInfo", server_connection_state.challenge);
+	}
+
+	connection_state* get_server_connection_state()
+	{
+		return &server_connection_state;
+	}
+
+	void start_map(const std::string& mapname, const bool dev)
+	{
+		if (mapname.empty())
+		{
+			console::error("No map specified.\n");
+			return;
+		}
+
+		// Starting a map while the menu scene is still loading crashes in SV_CmdsMP_StartMapForParty
+		if (game::Com_FrontEnd_IsInFrontEnd() && *reinterpret_cast<int*>(0x14C4EBEB0) < 8) // front end scene state
+		{
+			console::error("The menu is still loading, try again in a moment.\n");
+			return;
+		}
+
+		if (dev)
+		{
+			command::execute("seta sv_cheats 1", true);
+		}
+
+		auto* current_mapname = game::Dvar_FindVar("mapname");
+		if (current_mapname && utils::string::to_lower(current_mapname->current.string) ==
+			utils::string::to_lower(mapname) && (game::SV_Loaded() && !game::Com_FrontEndScene_IsActive()))
+		{
+			console::info("Restarting map: %s\n", mapname.data());
+			command::execute("map_restart", false);
+			return;
+		}
+
+		// The menu runs its own local server, so check for the menu rather than SV_Loaded
+		if (game::Com_FrontEnd_IsInFrontEnd())
+		{
+			perform_game_initialization(game::Dvar_FindVar("party_maxplayers")->current.integer);
+		}
+
+		command::execute(utils::string::va("seta ui_mapname %s", mapname.data()), true);
+
+		if (auto* gametype = game::Dvar_FindVar("g_gametype");
+			gametype && gametype->current.string && gametype->current.string != "frontend"s)
+		{
+			command::execute(utils::string::va("seta ui_gametype %s", gametype->current.string), true);
+		}
+
+		console::info("Starting map: %s\n", mapname.data());
+
+		if (game::SV_Loaded() && !game::Com_FrontEnd_IsInFrontEnd())
+		{
+			// Bring everyone back to the lobby, then start the new map
+			utils::hook::invoke<void>(0x14137D720); // SV_MainMP_MatchEnd
+
+			scheduler::once([mapname]()
+			{
+				start_map_for_party(mapname);
+			}, scheduler::pipeline::main);
+			return;
+		}
+
+		start_map_for_party(mapname);
+	}
+
+	int get_client_num_by_name(const std::string& name)
+	{
+		for (unsigned int i = 0; !name.empty() && i < *game::svs_numclients; ++i)
+		{
+			const auto& ent = (*game::g_entities)[i];
+			if (ent.client && clean_name(ent.client->sess.name) == name)
+			{
+				return i;
+			}
+		}
+
+		return -1;
+	}
+
+	class component final : public component_interface
+	{
+	public:
+		void post_unpack() override
+		{
+			// SV_DirectConnect: accept clients that are not members of the party session
+			// (ignore unregistered connection), so a map started from the console can be joined
+			utils::hook::jump(0x14136F013, 0x14136F0EA);
+
+			command::add("map", [](const command::params& args)
+			{
+				if (args.size() != 2)
+				{
+					console::info("usage: map <mapname>\n");
+					return;
+				}
+
+				start_map(args.get(1), false);
+			});
+
+			command::add("devmap", [](const command::params& args)
+			{
+				if (args.size() != 2)
+				{
+					console::info("usage: devmap <mapname>\n");
+					return;
+				}
+
+				start_map(args.get(1), true);
+			});
+
+			command::add("map_restart", []()
+			{
+				if (!game::SV_Loaded() || game::Com_FrontEnd_IsInFrontEnd())
+				{
+					return;
+				}
+
+				game::SV_CmdsMP_RequestMapRestart(1, 0);
+			});
+
+			command::add("fast_restart", []()
+			{
+				if (!game::SV_Loaded() || game::Com_FrontEnd_IsInFrontEnd())
+				{
+					return;
+				}
+
+				game::SV_CmdsMP_RequestMapRestart(0, 0);
+			});
+
+			command::add("kickClient", [](const command::params& params)
+			{
+				if (params.size() < 2)
+				{
+					console::info("usage: kickClient <num>, <reason>(optional)\n");
+					return;
+				}
+
+				if (!game::SV_Loaded() || game::Com_FrontEnd_IsInFrontEnd())
+				{
+					return;
+				}
+
+				std::string reason;
+				if (params.size() > 2)
+				{
+					reason = params.join(2);
+				}
+				if (reason.empty())
+				{
+					reason = "EXE_PLAYERKICKED";
+				}
+
+				const auto client_num = atoi(params.get(1));
+				if (client_num < 0 || static_cast<unsigned int>(client_num) >= *game::svs_numclients)
+				{
+					return;
+				}
+
+				kick_client(client_num, reason);
+			});
+
+			command::add("kick", [](const command::params& params)
+			{
+				if (params.size() < 2)
+				{
+					console::info("usage: kick <name>, <reason>(optional)\n");
+					return;
+				}
+
+				if (!game::SV_Loaded() || game::Com_FrontEnd_IsInFrontEnd())
+				{
+					return;
+				}
+
+				std::string reason;
+				if (params.size() > 2)
+				{
+					reason = params.join(2);
+				}
+				if (reason.empty())
+				{
+					reason = "EXE_PLAYERKICKED";
+				}
+
+				const std::string name = params.get(1);
+				if (name == "all"s)
+				{
+					for (auto i = 0u; i < *game::svs_numclients; ++i)
+					{
+						kick_client(i, reason);
+					}
+					return;
+				}
+
+				const auto client_num = get_client_num_by_name(name);
+				if (client_num < 0)
+				{
+					console::info("No client named \"%s\"\n", name.data());
+					return;
+				}
+
+				kick_client(client_num, reason);
+			});
+
+			command::add("connect", [](const command::params& argument)
+			{
+				if (argument.size() != 2)
+				{
+					console::info("usage: connect <ip>[:port]\n");
+					return;
+				}
+
+				if (!game::Com_FrontEnd_IsInFrontEnd())
+				{
+					console::info("Cannot use \"connect\" command while ingame.\n");
+					return;
+				}
+
+				game::netadr_t target{};
+				if (!network::resolve_address(argument[1], &target))
+				{
+					console::error("Could not resolve address \"%s\"\n", argument[1]);
+					return;
+				}
+
+				connect(target);
+			});
+
+			command::add("reconnect", []()
+			{
+				if (!server_connection_state.hostDefined)
+				{
+					console::info("Cannot connect to server.\n");
+					return;
+				}
+
+				if (!game::Com_FrontEnd_IsInFrontEnd())
+				{
+					command::execute("disconnect");
+					command::execute("reconnect");
+					return;
+				}
+
+				connect(server_connection_state.host);
+			});
+
+			network::on("getInfo", [](const game::netadr_t& target, const std::string_view& data)
+			{
+				const auto* session = get_host_session_info();
+				const auto running = game::SV_Loaded() && !game::Com_FrontEndScene_IsActive();
+
+				utils::info_string info{};
+				info.set("challenge", std::string{ data });
+				info.set("gamename", "IW8");
+				info.set("hostname", get_dvar_string("sv_hostname"));
+				info.set("gametype", get_dvar_string("g_gametype"));
+				info.set("mapname", get_dvar_string("mapname"));
+				info.set("clients", utils::string::va("%i", running ? get_client_count() : 0));
+				info.set("sv_maxclients", utils::string::va("%i", *game::svs_numclients));
+				info.set("protocol", utils::string::va("%i", PROTOCOL));
+				info.set("playmode", utils::string::va("%i", game::Com_GameMode_GetActiveGameMode()));
+				info.set("sv_running", utils::string::va("%i", running));
+				info.set("privatematch", utils::string::va("%i", get_dvar_bool("xblive_privatematch")));
+				info.set("sessioninfo", session && running ? to_hex(session, sizeof(*session)) : "");
+
+				network::send(target, "infoResponse", info.build(), '\n');
+			});
+
+			network::on("infoResponse", [](const game::netadr_t& target, const std::string_view& data)
+			{
+				const utils::info_string info{ data };
+
+				if (!server_connection_state.hostDefined || server_connection_state.host != target)
+				{
+					return;
+				}
+
+				if (std::atoi(info.get("protocol").data()) != PROTOCOL)
+				{
+					info_response_error("Connection failed: Invalid protocol.");
+					return;
+				}
+
+				if (info.get("challenge") != server_connection_state.challenge)
+				{
+					info_response_error("Connection failed: Invalid challenge.");
+					return;
+				}
+
+				if (info.get("gamename") != "IW8"s)
+				{
+					info_response_error("Connection failed: Invalid gamename.");
+					return;
+				}
+
+				if (game::GameModeType(std::atoi(info.get("playmode").data())) != game::Com_GameMode_GetActiveGameMode())
+				{
+					info_response_error("Connection failed: Invalid playmode.");
+					return;
+				}
+
+				if (!std::atoi(info.get("sv_running").data()))
+				{
+					info_response_error("Connection failed: Server not running.");
+					return;
+				}
+
+				const auto mapname = info.get("mapname");
+				if (mapname.empty())
+				{
+					info_response_error("Connection failed: Invalid map.");
+					return;
+				}
+
+				const auto gametype = info.get("gametype");
+				if (gametype.empty())
+				{
+					info_response_error("Connection failed: Invalid gametype.");
+					return;
+				}
+
+				const auto sv_maxclients = std::atoi(info.get("sv_maxclients").data());
+				if (!sv_maxclients)
+				{
+					info_response_error("Connection failed: Invalid sv_maxclients.");
+					return;
+				}
+
+				game::XSESSION_INFO session{};
+				if (!from_hex(info.get("sessioninfo"), &session, sizeof(session)))
+				{
+					info_response_error("Connection failed: Server has no session.");
+					return;
+				}
+
+				const auto private_match = std::atoi(info.get("privatematch").data()) != 0;
+
+				console::info("Joining %s on %s (%s)\n", network::net_adr_to_string(target), mapname.data(), gametype.data());
+
+				// not from inside the packet handler
+				scheduler::once([=]()
+				{
+					connect_to_party(session, mapname, gametype, sv_maxclients, private_match);
+				}, scheduler::pipeline::main);
+			});
+		}
+	};
+}
+
+REGISTER_COMPONENT(party::component)

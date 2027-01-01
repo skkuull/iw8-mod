@@ -1,0 +1,116 @@
+#include <std_include.hpp>
+#include "loader.hpp"
+#include "tls.hpp"
+
+#include <utils/string.hpp>
+#include <utils/hook.hpp>
+
+FARPROC loader::load_library(const std::string& filename, uint64_t* base_address) const
+{
+	const auto target = utils::nt::library::load(filename);
+	if (!target)
+	{
+		throw std::runtime_error(utils::string::va("Failed to map binary '%s' (Windows error %lu)",
+			filename.data(), GetLastError()));
+	}
+
+	*base_address = uint64_t(target.get_ptr());
+
+	this->load_imports(target);
+	this->load_exception_table(target);
+	this->load_tls(target);
+
+	return FARPROC(target.get_ptr() + target.get_relative_entry_point());
+}
+
+void loader::set_import_resolver(const std::function<void*(const std::string&, const std::string&)>& resolver)
+{
+	this->import_resolver_ = resolver;
+}
+
+void loader::load_imports(const utils::nt::library& target) const
+{
+	auto* const import_directory = &target.get_optional_header()->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+
+	if (!import_directory->Size) return;
+
+	auto* descriptor = PIMAGE_IMPORT_DESCRIPTOR(target.get_ptr() + import_directory->VirtualAddress);
+
+	while (descriptor->Name)
+	{
+		std::string name = LPSTR(target.get_ptr() + descriptor->Name);
+
+		auto* name_table_entry = reinterpret_cast<uintptr_t*>(target.get_ptr() + descriptor->OriginalFirstThunk);
+		auto* address_table_entry = reinterpret_cast<uintptr_t*>(target.get_ptr() + descriptor->FirstThunk);
+
+		if (!descriptor->OriginalFirstThunk)
+		{
+			name_table_entry = reinterpret_cast<uintptr_t*>(target.get_ptr() + descriptor->FirstThunk);
+		}
+
+		while (*name_table_entry)
+		{
+			FARPROC function = nullptr;
+			std::string function_name;
+			const char* function_procname;
+
+			if (IMAGE_SNAP_BY_ORDINAL(*name_table_entry))
+			{
+				function_name = "#" + std::to_string(IMAGE_ORDINAL(*name_table_entry));
+				function_procname = MAKEINTRESOURCEA(IMAGE_ORDINAL(*name_table_entry));
+			}
+			else
+			{
+				auto* import = PIMAGE_IMPORT_BY_NAME(target.get_ptr() + *name_table_entry);
+				function_name = import->Name;
+				function_procname = function_name.data();
+			}
+
+			if (this->import_resolver_) function = FARPROC(this->import_resolver_(name, function_name));
+			if (!function)
+			{
+				auto library = utils::nt::library::load(name);
+				if (library)
+				{
+					function = GetProcAddress(library, function_procname);
+				}
+			}
+
+			if (!function)
+			{
+				throw std::runtime_error(utils::string::va("Unable to load import '%s' from library '%s'",
+				                                           function_name.data(), name.data()));
+			}
+
+			utils::hook::set(address_table_entry, reinterpret_cast<uintptr_t>(function));
+
+			name_table_entry++;
+			address_table_entry++;
+		}
+
+		descriptor++;
+	}
+}
+
+void loader::load_exception_table(const utils::nt::library& target) const
+{
+	const auto* exception_directory = &target.get_optional_header()->DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+	if (!exception_directory->Size) return;
+
+	auto* function_list = PRUNTIME_FUNCTION(target.get_ptr() + exception_directory->VirtualAddress);
+	const auto entry_count = ULONG(exception_directory->Size / sizeof(RUNTIME_FUNCTION));
+
+	if (!RtlAddFunctionTable(function_list, entry_count, DWORD64(target.get_ptr())))
+	{
+		throw std::runtime_error("Failed to register game exception handlers");
+	}
+}
+
+void loader::load_tls(const utils::nt::library& target) const
+{
+	if (target.get_optional_header()->DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].Size)
+	{
+		auto* const target_tls = tls::allocate_tls_index();
+		tls::prepare_game_tls(target, target_tls);
+	}
+}
