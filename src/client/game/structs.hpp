@@ -212,6 +212,12 @@ namespace game
 		PARTY_HOST_DEDI = 0x1,
 	};
 
+	enum ThreadContext
+	{
+		THREAD_CONTEXT_MAIN = 0,
+		THREAD_CONTEXT_BACKEND = 1,
+	};
+
 	enum errorParm
 	{
 		ERR_FATAL = 0,
@@ -230,9 +236,17 @@ namespace game
 		SF_ZONE_LOC = 0x1,
 		SF_VIDEO = 0x2,
 		SF_VIDEO_LOC = 0x3,
-		SF_PAKFILE = 0x4,
-		SF_PAKFILE_LOC = 0x5,
-		SF_COUNT = 0x6,
+		SF_VIDEO_TERRITORY = 0x4,
+		SF_PAKFILE = 0x5,
+		SF_PAKFILE_LOC = 0x6,
+		SF_ZONE_TERRITORY = 0x7,
+		SF_COUNT = 0x8,
+	};
+
+	enum Sys_FileFlags : std::uint32_t
+	{
+		SYS_FILE_OVERLAPPED = 0x8,
+		SYS_FILE_NO_BUFFERING = 0x10,
 	};
 
 	enum GameModeType : std::uint32_t

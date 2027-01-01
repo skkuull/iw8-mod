@@ -61,7 +61,13 @@ namespace game
 	void client_println(int client_num, const std::string& text);
 	bool cheats_ok(int client_num = -1, bool print = false);
 	bool IsPartySystemActive();
+	bool is_supported_version();
 	void verify_game_version();
+
+	namespace environment
+	{
+		bool is_dedi();
+	}
 }
 
 #include "symbols.hpp"

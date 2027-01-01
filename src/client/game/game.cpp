@@ -48,10 +48,24 @@ namespace game
         return true;
     }
 
-	void verify_game_version()
+	namespace environment
+	{
+		bool is_dedi()
+		{
+			// TODO: there is no dedicated server support yet
+			return false;
+		}
+	}
+
+	bool is_supported_version()
 	{
 		const auto value = *reinterpret_cast<DWORD*>(0x140006666);
-		if (value != 0x68A94424)
+		return value == 0x68A94424;
+	}
+
+	void verify_game_version()
+	{
+		if (!is_supported_version())
 		{
 			throw std::runtime_error("Unsupported Call of Duty: Modern Warfare version");
 		}

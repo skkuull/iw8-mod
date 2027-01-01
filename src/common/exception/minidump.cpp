@@ -3,18 +3,21 @@
 #include <DbgHelp.h>
 #pragma comment(lib, "dbghelp.lib")
 
+#include <utils/finally.hpp>
+
 namespace exception
 {
 	namespace
 	{
 		constexpr MINIDUMP_TYPE get_minidump_type()
 		{
-			constexpr auto type = MiniDumpIgnoreInaccessibleMemory //
+			const auto type = MiniDumpIgnoreInaccessibleMemory //
 				| MiniDumpWithHandleData //
 				| MiniDumpScanMemory //
 				| MiniDumpWithProcessThreadData //
 				| MiniDumpWithFullMemoryInfo //
 				| MiniDumpWithThreadInfo //
+				| MiniDumpWithDataSegs
 				| MiniDumpWithUnloadedModules;
 
 			return static_cast<MINIDUMP_TYPE>(type);
@@ -26,7 +29,7 @@ namespace exception
 			char pathname[MAX_PATH] = {0};
 
 			GetTempPathA(sizeof(pathname), pathname);
-			GetTempFileNameA(pathname, "boiii-", 0, filename);
+			GetTempFileNameA(pathname, "IW8-", 0, filename);
 			return filename;
 		}
 
@@ -52,7 +55,7 @@ namespace exception
 			return file_handle;
 		}
 
-		std::string read_file(const HANDLE file_handle)
+		std::string read_file(HANDLE file_handle)
 		{
 			FlushFileBuffers(file_handle);
 			SetFilePointer(file_handle, 0, nullptr, FILE_BEGIN);
@@ -79,7 +82,13 @@ namespace exception
 
 	std::string create_minidump(const LPEXCEPTION_POINTERS exceptioninfo)
 	{
-		const utils::nt::handle file_handle = write_dump_to_temp_file(exceptioninfo);
+		auto* const file_handle = write_dump_to_temp_file(exceptioninfo);
+
+		const auto _ = utils::finally([file_handle]()
+		{
+			CloseHandle(file_handle);
+		});
+
 		return read_file(file_handle);
 	}
 }

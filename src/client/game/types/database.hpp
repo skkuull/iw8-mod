@@ -12556,15 +12556,16 @@ namespace database
 		DB_ZONE_LOAD = 0x100,
 		DB_ZONE_PRELOAD_LEVEL_SP = 0x20000,
 		DB_ZONE_PRELOAD_TRANSIENT_SP = 0x40000,
-		DB_ZONE_CUSTOM = 0x1000000, // added for custom zone loading
 	};
 
 	struct XZoneInfo
 	{
 		const char* name;
 		int allocFlags;
-		int freeFlags;
+		int failureMode;
+		int priority;
 	};
+	static_assert(sizeof(XZoneInfo) == 0x18);
 
 	struct DBFile
 	{

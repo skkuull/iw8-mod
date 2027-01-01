@@ -139,9 +139,12 @@ namespace game
 		int defaultIndex, unsigned int flags, const char* description)> Dvar_RegisterEnum{ 0x1413E78D0 };
 
 	// DB_*
-	WEAK symbol<bool(const char* zoneName)> DB_IsLocalized{ 0x140F67360 };
+	WEAK symbol<bool(const char* zoneName)> DB_IsLocalized{ 0x140F67000 }; // eng_
+	WEAK symbol<bool(const char* zoneName)> DB_IsTerritory{ 0x140F67360 }; // ww_
+	WEAK symbol<void(XZoneInfo* zoneInfo, unsigned int zoneCount, std::uint8_t syncMode, bool loadServerZone)> DB_LoadXAssets{ 0x1411ACD30 };
 	WEAK symbol<const char* (const XAsset* asset)> DB_Zones_GetZoneNameFromIndex{ 0x140F66CE0 };
 	WEAK symbol<XAssetHeader(XAssetType type, const char* name, int allowCreateDefault)> DB_FindXAssetHeader{ 0x1411AA890 };
+	WEAK symbol<XAssetHeader(XAssetType type, XAssetHeader* header)> DB_AddXAsset{ 0x1411A9C90 };
 	WEAK symbol<bool(std::int32_t type, void(__cdecl*)(XAssetHeader, void*), const void* inData)> DB_EnumXSafeAssets_FastFile{ 0x1411AA5B0 };
 	WEAK symbol<bool(std::int32_t type, void(__cdecl*)(XAssetHeader, void*), const void* inData, bool includeStashed)> DB_EnumXAssets_FastFile{ 0x1411AA730 };
 
@@ -152,7 +155,8 @@ namespace game
 	// SEH_*
 	WEAK symbol<char* ()> SEH_GetCurrentLanguageName{ 0x1413CB520 };
 	WEAK symbol<char* (int code)> SEH_GetLanguageName{ 0x1413CB630 };
-	WEAK symbol<const char* ()> SEH_GetCurrentLanguageCode{ 0x1412DE430 };
+	WEAK symbol<const char* ()> SEH_GetCurrentLanguageCode{ 0x1413CB490 };
+	WEAK symbol<const char* ()> SEH_GetCurrentTerritoryCode{ 0x1412DE430 };
 
 	// R_*
 	WEAK symbol<void()> R_SyncRenderThread{ 0x141968360 };
@@ -230,7 +234,9 @@ namespace game
 	WEAK symbol<int(const char* a1)> strlen_noncrt{ 0x141298F50 };
 	WEAK symbol<Material* (const char* material)> Material_RegisterHandle{ 0x14194C6A0 };
 	WEAK symbol<unsigned int(void* dst, const void* src, unsigned int length)> memcpy_noncrt{ 0x141298F20 };
-	WEAK symbol<HANDLE(Sys_Folder folder, const char* fileName, const int a3)> TACT_IsFileExists{ 0x1413F4A30 };
+	WEAK symbol<HANDLE(Sys_Folder folder, const char* base_filename, unsigned int flags)> Sys_CreateFile{ 0x1413F4A30 };
+	WEAK symbol<HANDLE(const char* path, unsigned int flags)> Sys_OpenFileReliable{ 0x1413F4D50 };
+	WEAK symbol<bool(void* self, Sys_Folder folder, const char* base_filename)> TactVFS_FileExists{ 0x140D8A850 };
 	WEAK symbol<const char* (const char* val, const char* key)> Info_ValueForKey{ 0x1413F2A10 };
 	WEAK symbol<float()> BG_GetGravity{ 0x140CF19F0 };
 	WEAK symbol<void*()> Lobby_GetPartyData{ 0x141187EE0 };
@@ -347,4 +353,6 @@ namespace game
 	WEAK symbol<void*(const unsigned __int64 size)> bdMemory_allocate{ 0x1420EBA30 };
 
 	WEAK symbol<int(char* buf, const unsigned __int64 maxlen, const char* format, ...)> bdSnprintf{ 0x140F6D700 };
+
+	WEAK symbol<DWORD> threadIds{ 0x14D57F420 };
 }

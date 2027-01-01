@@ -68,11 +68,7 @@ void remove_crash_file()
 {
 	utils::io::remove_file("Data/data/CASCRepair.mrk");
 	utils::io::remove_file("__game_dx12_ship_replay");
-}
-
-void patch_imports()
-{
-	utils::hook::patch_import("kernel32.dll", "CreateFileA", create_file_a);
+	utils::io::remove_file("__iw8-mod");
 }
 
 void enable_dpi_awareness()
@@ -133,7 +129,7 @@ int main()
 			set_main_module(base_address);
 
 			if (!component_loader::post_load()) return EXIT_FAILURE;
-			patch_imports();
+			utils::hook::patch_import("kernel32.dll", "CreateFileA", create_file_a);
 			MH_ApplyQueued();
 
 			tls::start_callbacks();

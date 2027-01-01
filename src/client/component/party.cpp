@@ -9,6 +9,7 @@
 
 #include "command.hpp"
 #include "console.hpp"
+#include "fastfiles.hpp"
 #include "network.hpp"
 #include "scheduler.hpp"
 
@@ -106,6 +107,17 @@ namespace party
 			return count;
 		}
 
+		void update_usermap(const std::string& mapname)
+		{
+			if (fastfiles::is_stock_map(mapname))
+			{
+				fastfiles::clear_usermap();
+				return;
+			}
+
+			fastfiles::set_usermap(mapname);
+		}
+
 		void perform_game_initialization(const int max_clients)
 		{
 			game::Dvar_SetInt(game::Dvar_FindVar("ui_maxclients"), max_clients);
@@ -121,6 +133,8 @@ namespace party
 
 		void start_map_for_party(const std::string& mapname)
 		{
+			update_usermap(mapname);
+
 			auto* gametype = game::Dvar_FindVar("ui_gametype");
 			auto* clients = game::Dvar_FindVar("ui_maxclients");
 			auto* hardcore = game::Dvar_FindVar("ui_tactical");
@@ -192,6 +206,8 @@ namespace party
 			command::execute(utils::string::va("seta ui_mapname %s", mapname.data()), true);
 			command::execute(utils::string::va("seta ui_gametype %s", gametype.data()), true);
 
+			update_usermap(mapname);
+
 			// the game keeps using the session while it connects
 			static game::XSESSION_INFO session_info{};
 			session_info = session;
@@ -226,6 +242,12 @@ namespace party
 		if (mapname.empty())
 		{
 			console::error("No map specified.\n");
+			return;
+		}
+
+		if (!fastfiles::exists(mapname))
+		{
+			console::error("Map \"%s\" doesn't exist.\n", mapname.data());
 			return;
 		}
 
