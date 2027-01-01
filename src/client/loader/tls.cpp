@@ -20,6 +20,119 @@ namespace tls
 		PIMAGE_TLS_CALLBACK* game_callbacks{};
 		bool callbacks_enabled = false;
 
+		// The game maps a private copy of gdi32.dll and invokes its exports
+		// directly. Delay-loaded imports inside such a copy cannot be resolved by
+		// the native loader because the private mapping is not a registered
+		// module, so LdrResolveDelayLoadedAPI returns null and the delay thunk
+		// jumps to address zero. Resolve those imports through the normal
+		// LoadLibrary/GetProcAddress path when the native resolver declines.
+		struct image_delayload_descriptor
+		{
+			uint32_t attributes;
+			uint32_t dll_name_rva;
+			uint32_t module_handle_rva;
+			uint32_t import_address_table_rva;
+			uint32_t import_name_table_rva;
+			uint32_t bound_import_address_table_rva;
+			uint32_t unload_information_table_rva;
+			uint32_t time_date_stamp;
+		};
+
+		utils::hook::detour resolve_delay_loaded_api_hook;
+
+		void* resolve_private_delay_import(const void* parent, const image_delayload_descriptor* descriptor,
+			void* thunk)
+		{
+			if (!parent || !descriptor || !thunk || !(descriptor->attributes & 1))
+			{
+				return nullptr;
+			}
+
+			auto* const base = static_cast<uint8_t*>(const_cast<void*>(parent));
+			const auto* const dll_name = reinterpret_cast<const char*>(base + descriptor->dll_name_rva);
+			auto* const module_slot = reinterpret_cast<HMODULE*>(base + descriptor->module_handle_rva);
+			auto* const iat = reinterpret_cast<ULONG_PTR*>(base + descriptor->import_address_table_rva);
+			const auto* const int_table = reinterpret_cast<const ULONG_PTR*>(base + descriptor->import_name_table_rva);
+			auto* const thunk_entry = static_cast<ULONG_PTR*>(thunk);
+
+			if (thunk_entry < iat)
+			{
+				return nullptr;
+			}
+
+			const auto index = static_cast<size_t>(thunk_entry - iat);
+			const auto name_entry = int_table[index];
+			if (!name_entry)
+			{
+				return nullptr;
+			}
+
+			HMODULE module = *module_slot;
+			if (!module)
+			{
+				module = LoadLibraryA(dll_name);
+				if (!module)
+				{
+					return nullptr;
+				}
+				*module_slot = module;
+			}
+
+			FARPROC procedure{};
+			if (name_entry & (1ull << 63))
+			{
+				procedure = GetProcAddress(module, reinterpret_cast<LPCSTR>(name_entry & 0xFFFF));
+			}
+			else
+			{
+				const auto* const import = reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(base + name_entry);
+				procedure = GetProcAddress(module, reinterpret_cast<LPCSTR>(import->Name));
+			}
+
+			if (!procedure)
+			{
+				return nullptr;
+			}
+
+			*thunk_entry = reinterpret_cast<ULONG_PTR>(procedure);
+			return procedure;
+		}
+
+		void* WINAPI resolve_delay_loaded_api(void* parent, const image_delayload_descriptor* descriptor,
+			void* failure_dll_hook, void* failure_system_hook, void* thunk, const unsigned long flags)
+		{
+			const auto result = resolve_delay_loaded_api_hook.invoke<void*>(
+				parent, descriptor, failure_dll_hook, failure_system_hook, thunk, flags);
+
+			if (result)
+			{
+				return result;
+			}
+
+			thread_local bool resolving = false;
+			if (resolving)
+			{
+				return nullptr;
+			}
+
+			resolving = true;
+			const auto resolved = resolve_private_delay_import(parent, descriptor, thunk);
+			resolving = false;
+			return resolved;
+		}
+
+		void install_delay_load_support()
+		{
+			const utils::nt::library ntdll("ntdll.dll");
+			const auto target = ntdll.get_proc<void*>("LdrResolveDelayLoadedAPI");
+			if (!target)
+			{
+				throw std::runtime_error("Unable to locate LdrResolveDelayLoadedAPI");
+			}
+
+			resolve_delay_loaded_api_hook.create(target, reinterpret_cast<void*>(&resolve_delay_loaded_api));
+		}
+
 		void swap_tls_blocks(void** tls_array)
 		{
 			std::memmove(tls_array[client_tls_index], game_tls_template, game_tls_size);
@@ -208,6 +321,7 @@ namespace tls
 
 	void start_callbacks()
 	{
+		install_delay_load_support();
 		callbacks_enabled = true;
 		run_callbacks(DLL_PROCESS_ATTACH, nullptr);
 	}
