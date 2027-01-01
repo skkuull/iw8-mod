@@ -19,7 +19,6 @@ namespace command
 	namespace
 	{
 		utils::hook::detour client_command_mp_hook;
-		utils::hook::detour client_command_sp_hook;
 		utils::hook::detour parse_commandline_hook;
 
 		std::unordered_map<std::string, std::function<void(params&)>> handlers;
@@ -48,21 +47,6 @@ namespace command
 			}
 
 			client_command_mp_hook.invoke<void>(client_num);
-		}
-
-		void client_command_sp(const int client_num, const char* s)
-		{
-			game::SV_Cmd_TokenizeString(s);
-			params_sv params = {};
-
-			const auto command = utils::string::to_lower(s);
-			if (handlers_sv.find(command) != handlers_sv.end())
-			{
-				handlers_sv[command](client_num, params);
-			}
-			game::SV_Cmd_EndTokenizedString();
-
-			client_command_sp_hook.invoke<void>(client_num, s);
 		}
 
 		void parse_command_line()
@@ -169,15 +153,15 @@ namespace command
 					const std::string current = game::Dvar_ValueToString(dvar, dvar->current);
 					const std::string reset = game::Dvar_ValueToString(dvar, dvar->reset);
 
-					printf("\"%s\" is: \"%s\" default: \"%s\" checksum: %d type: %i\n",
+					console::info("\"%s\" is: \"%s\" default: \"%s\" checksum: %d type: %i\n",
 						dvars::dvar_get_name(dvar).data(), current.data(), reset.data(), dvar->checksum, dvar->type);
 
 					const auto dvar_info = dvars::dvar_get_description(dvar);
 
 					if (!dvar_info.empty())
-						printf("%s\n", dvar_info.data());
+						console::info("%s\n", dvar_info.data());
 
-					printf("   %s\n", dvars::dvar_get_domain(dvar->type, dvar->domain).data());
+					console::info("   %s\n", dvars::dvar_get_domain(dvar->type, dvar->domain).data());
 				}
 				else
 				{
@@ -190,6 +174,16 @@ namespace command
 			}
 
 			return 0;
+		}
+
+		std::string get_dump_path(std::string filename)
+		{
+			if (!filename.ends_with(".txt"))
+			{
+				filename.append(".txt");
+			}
+
+			return "iw8-mod/" + filename;
 		}
 	}
 
@@ -298,13 +292,19 @@ namespace command
 	// Client commands
 	void add(const char* name, const std::function<void(const params&)>& callback, const char* description)
 	{
-		const auto command = std::string(name); // lowercase conversion if needed
+		const auto command = utils::string::to_lower(name);
 
-		if (handlers.find(command) == handlers.end()) add_raw(name, main_handler);
+		if (handlers.find(command) == handlers.end())
+		{
+			add_raw(name, main_handler);
+		}
 
 		handlers[command] = callback;
 
-		if (description && *description) descriptions[command] = description;
+		if (description && *description)
+		{
+			descriptions[command] = description;
+		}
 	}
 
 	void add(const char* name, const std::function<void(const params&)>& callback)
@@ -328,13 +328,20 @@ namespace command
 	// Server commands
 	void add_sv(const char* name, std::function<void(int, const params_sv&)> callback, const char* description)
 	{
+		// doing this so the sv command would show up in the console
 		add_raw(name, nullptr);
 
-		const auto command = std::string(name); // lowercase conversion if needed
+		const auto command = utils::string::to_lower(name);
 
-		if (handlers_sv.find(command) == handlers_sv.end()) handlers_sv[command] = std::move(callback);
+		if (handlers_sv.find(command) == handlers_sv.end())
+		{
+			handlers_sv[command] = std::move(callback);
+		}
 
-		if (description && *description) descriptions[command] = description;
+		if (description && *description)
+		{
+			descriptions[command] = description;
+		}
 	}
 
 	void add_sv(const char* name, std::function<void(int, const params_sv&)> callback)
@@ -348,12 +355,11 @@ namespace command
 
 		if (sync)
 		{
-			game::Cmd_ExecuteSingleCommand(0, 0, command.data()); // sub_1410B0010 to rebuild
-			// ClientCommand
+			game::Cmd_ExecuteSingleCommand(0, 0, command.data());
 		}
 		else
 		{
-			game::LUI_ExecuteCmd(command.data());
+			game::Cbuf_AddText(0, command.data());
 		}
 	}
 
@@ -362,11 +368,10 @@ namespace command
 	public:
 		void post_unpack() override
 		{
-			utils::hook::jump(0x1412B6B10, dvar_command_stub, true); // IW8
-			client_command_mp_hook.create(0x14120B6A0, &client_command_mp); // IW8
-			//client_command_sp_hook.create(0x141827C60, &client_command_sp); // IW8
+			utils::hook::jump(0x1412B6B10, dvar_command_stub, true);
+			client_command_mp_hook.create(0x14120B6A0, &client_command_mp);
 
-			parse_commandline_hook.create(0x14131B040, parse_commandline); // IW8 SL_Init
+			parse_commandline_hook.create(0x14131B040, parse_commandline); // SL_Init
 
 			add_commands();
 		}
@@ -376,187 +381,107 @@ namespace command
 		{
 			add("quit", []()
 			{
-				printf("quit\n");
 				*game::g_quitRequested = true;
-			}, "Quit game");
+			}, "Quit the game");
+
+			add("crash", []()
+			{
+				*reinterpret_cast<int*>(1) = 0;
+			}, "Crash the game for testing");
+
+			add("noMode", []()
+			{
+				game::Com_GameMode_SetDesiredGameMode(game::GAME_MODE_NONE);
+			}, "Select no mode");
+
+			add("spMode", []()
+			{
+				game::Com_GameMode_SetDesiredGameMode(game::GAME_MODE_SP);
+			}, "Select singleplayer");
+
+			add("mpMode", []()
+			{
+				game::Com_GameMode_SetDesiredGameMode(game::GAME_MODE_MP);
+			}, "Select multiplayer");
+
+			add("cpMode", []()
+			{
+				game::Com_GameMode_SetDesiredGameMode(game::GAME_MODE_CP);
+			}, "Select co-op");
 
 			add("generateHashValue", [](const params& params)
 			{
 				if (params.size() < 2)
 				{
-					printf("generateHashValue <dvarName> : print the obfuscated name of a dvar\n");
+					console::info("usage: generateHashValue <dvarName>\n");
 					return;
 				}
 
-				auto dvar = std::string(params.get(1));
-				auto hashed = game::Dvar_DevGetObfuscatedName(dvar.data());
+				console::info("%s -> %s\n", params.get(1), game::Dvar_DevGetObfuscatedName(params.get(1)));
+			}, "Print the obfuscated name of a dvar");
 
-				printf("[generateHashValue]: %s -> %s\n", params.get(1), hashed);
-				return;
-			});
-
-			command::add("crash", []()
+			add("dvarDump", [](const params& params)
 			{
-				printf("crash\n");
-				*reinterpret_cast<int*>(1) = 0;
-			}, "Crash your game for testing purposes");
-
-			command::add("noMode", []()
-			{
-				game::Com_GameMode_SetDesiredGameMode(game::GAME_MODE_NONE);
-			}, "Select no mode");
-
-			command::add("spMode", []()
-			{
-				game::Com_GameMode_SetDesiredGameMode(game::GAME_MODE_SP);
-			}, "Select singleplayer");
-
-			command::add("mpMode", []()
-			{
-				game::Com_GameMode_SetDesiredGameMode(game::GAME_MODE_MP);
-			}, "Select multiplayer");
-
-			command::add("cpMode", []()
-			{
-				game::Com_GameMode_SetDesiredGameMode(game::GAME_MODE_CP);
-			}, "Select zombies mode");
-
-			command::add("dvarDump", [](const params& params)
-			{
-				console::info("================================ DVAR DUMP ========================================\n");
-				std::string filename;
-				if (params.size() == 3)
-				{
-					filename = "iw8-mod/";
-					filename.append(params[2]);
-					if (!filename.ends_with(".txt"))
-					{
-						filename.append(".txt");
-					}
-				}
-				bool obfuscate = atoi(params[1]);
 				if (params.size() < 2)
 				{
-					console::info("dvarDump <obfuscate> <filename?>: dump all dvars in the game\n");
+					console::info("usage: dvarDump <0 = real names, 1 = obfuscated names> [filename]\n");
 					return;
 				}
 
-				for (auto i = 0; i < *game::dvarCount; i++)
+				const auto obfuscated = atoi(params.get(1)) != 0;
+				const auto filename = params.size() > 2 ? get_dump_path(params.get(2)) : std::string{};
+
+				console::info("================================ DVAR DUMP ========================================\n");
+				for (auto i = 0; i < *game::dvarCount; ++i)
 				{
-					const auto dvar = game::dvarPool[i];
-					if (dvar)
+					auto* dvar = game::dvarPool[i];
+					if (!dvar)
 					{
-						if (!filename.empty())
-						{
-							const auto line = std::format("{} \"{}\"\r\n", obfuscate ? dvar->name : game::Dvar_DevGetUnobfuscatedName(dvar->name), game::Dvar_ValueToString(dvar, dvar->current));
-							utils::io::write_file(filename, line, i != 0);
-						}
-						console::info("%s \"%s\"\n", obfuscate ? dvar->name : game::Dvar_DevGetUnobfuscatedName(dvar->name), game::Dvar_ValueToString(dvar, dvar->current));
+						continue;
 					}
+
+					const auto* name = obfuscated ? dvar->name : game::Dvar_DevGetUnobfuscatedName(dvar->name);
+					const auto* value = game::Dvar_ValueToString(dvar, dvar->current);
+
+					if (!filename.empty())
+					{
+						utils::io::write_file(filename, std::format("{} \"{}\"\r\n", name, value), i != 0);
+					}
+
+					console::info("%s \"%s\"\n", name, value);
 				}
 				console::info("\n%i dvars\n", *game::dvarCount);
 				console::info("================================ END DVAR DUMP ====================================\n");
-			}, "0=deobfuscate/1=obfuscate <filename?>");
+			}, "Dump all dvars, optionally to iw8-mod/<filename>.txt");
 
-			command::add("commandDump", [](const params& params)
+			add("commandDump", [](const params& params)
 			{
+				const auto filename = params.size() > 1 ? get_dump_path(params.get(1)) : std::string{};
+
 				console::info("================================ COMMAND DUMP =====================================\n");
-				game::cmd_function_s* cmd = *game::cmd_functions;
-				std::string filename;
-				if (params.size() == 2)
+				auto count = 0;
+				for (auto* cmd = *game::cmd_functions; cmd; cmd = cmd->next)
 				{
-					filename = "iw8-mod/";
-					filename.append(params[1]);
-					if (!filename.ends_with(".txt"))
+					if (!cmd->name)
 					{
-						filename.append(".txt");
+						continue;
 					}
-				}
-				int i = 0;
-				while (cmd)
-				{
-					if (cmd->name)
+
+					if (!filename.empty())
 					{
-						if (!filename.empty())
-						{
-							const auto line = std::format("{}\r\n", cmd->name);
-							utils::io::write_file(filename, line, i != 0);
-						}
-						console::info("%s\n", cmd->name);
-						i++;
+						utils::io::write_file(filename, std::format("{}\r\n", cmd->name), count != 0);
 					}
-					cmd = cmd->next;
+
+					console::info("%s\n", cmd->name);
+					++count;
 				}
-				console::info("\n%i commands\n", i);
+				console::info("\n%i commands\n", count);
 				console::info("================================ END COMMAND DUMP =================================\n");
-			}, "usage: <filename?>");
-
-			add("set_byte", [](const params& params)
-			{
-				if (params.size() == 3)
-				{
-					uintptr_t address = atoll(params.get(1));
-					address += 0x140000000;
-					utils::hook::set<unsigned char>(address, atoi(params.get(2)));
-				}
-			});
-
-			add("set_short", [](const params& params)
-			{
-				if (params.size() == 3)
-				{
-					uintptr_t address = atoll(params.get(1));
-					address += 0x140000000;
-					utils::hook::set<unsigned short>(address, atol(params.get(2)));
-				}
-			});
-
-			add("set_int", [](const params& params)
-			{
-				if (params.size() == 3)
-				{
-					uintptr_t address = atoll(params.get(1));
-					address += 0x140000000;
-					utils::hook::set<unsigned int>(address, _atoi64(params.get(2)));
-				}
-			});
-
-			add("set_float", [](const params& params)
-			{
-				if (params.size() == 3)
-				{
-					uintptr_t address = atoll(params.get(1));
-					address += 0x140000000;
-					utils::hook::set<float>(address, atof(params.get(2)));
-				}
-			});
-
-			add("set_pointer", [](const params& params)
-			{
-				if (params.size() == 3)
-				{
-					uintptr_t address = atoll(params.get(1));
-					address += 0x140000000;
-					utils::hook::set<unsigned __int64>(address, _atoi64(params.get(2)));
-				}
-			});
-
-			command::add("get_clan_tag", []()
-			{
-				// todo add lui popup
-				printf("%s\n", game::CL_PlayerData_GetCustomClanTag(0));
-			}, "Get player\'s clantag");
-
-			// working
-			command::add("set_clan_tag", [](const command::params& params)
+			}, "Dump all commands, optionally to iw8-mod/<filename>.txt");
+			add("set_clan_tag", [](const params& params)
 			{
 				game::CL_PlayerData_SetCustomClanTag(0, params.get(1));
-			}, "Set player\'s clantag");
-
-			command::add("get_cmd_desc", [](const command::params& params)
-			{
-				console::debug("Cmd: %s | Desc: %s\n", params.get(1), get_description(params.get(1)).data());
-			}, "this is a description");
+			}, "Set your clan tag");
 		}
 	};
 }

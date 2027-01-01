@@ -15,8 +15,10 @@ namespace startup
 
 		void post_load() override
 		{
+			// skip two startup routines that break with the loader: an unnamed one,
+			// and TlsCallback_2, which runs timing checks when the game attaches
 			utils::hook::set<uint8_t>(0x1403061A0, 0xC3);
-			utils::hook::set<uint8_t>(0x140ADC8E0, 0xC3);
+			utils::hook::set<uint8_t>(0x140ADC8E0, 0xC3); // TlsCallback_2
 		}
 	};
 }

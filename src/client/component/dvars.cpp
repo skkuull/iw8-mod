@@ -184,7 +184,6 @@ namespace dvars
 				key ^= xorKey;
 			}
 
-			// if (result != original) ExitProcess(0);
 			return result;
 		}
 	}

@@ -27,6 +27,27 @@ namespace game
         SV_Game_SendServerCommand(client_num, game::SV_CMD_RELIABLE, utils::string::va("f \"%s\"", text.data()));
     }
 
+    bool cheats_ok(const int client_num, const bool print)
+    {
+        if (Com_GameMode_GetActiveGameMode() == GAME_MODE_SP)
+        {
+            return true;
+        }
+
+        const auto* sv_cheats = Dvar_FindVar("sv_cheats");
+        if (!sv_cheats || !sv_cheats->current.enabled)
+        {
+            if (print && client_num >= 0)
+            {
+                client_println(client_num, "Cheats are not enabled on this server");
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
 	void verify_game_version()
 	{
 		const auto value = *reinterpret_cast<DWORD*>(0x140006666);

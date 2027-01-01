@@ -1,6 +1,5 @@
 #include <std_include.hpp>
 
-#include "xuid.hpp"
 #include "console.hpp"
 #include "command.hpp"
 #include "fastfiles.hpp"
@@ -147,7 +146,7 @@ namespace fastfiles
 			{
 				if (params.size() < 2)
 				{
-					printf("tact_check <zone> : check if zone exists");
+					console::info("usage: tact_check <zone>\n");
 				}
 
 				auto zone_name = params.get(1);

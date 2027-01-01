@@ -143,8 +143,8 @@ namespace engine::qcommon::cmd
     {
         game::Sys_EnterCriticalSection(game::CRITSECT_CBUF);
 
-        static auto* cmd_text = &cmd_textArray[localClientNum];
-        static auto text_length = game::strlen_noncrt(text);
+        auto* cmd_text = &cmd_textArray[localClientNum];
+        const auto text_length = game::strlen_noncrt(text);
 
         if (cmd_text->cmdsize + text_length < cmd_text->maxsize)
         {

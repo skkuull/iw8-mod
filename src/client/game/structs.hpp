@@ -359,7 +359,7 @@ namespace game
 		DVAR_UNADDABLE_FLAGS = DVAR_FLAG_LATCHED | DVAR_FLAG_CHEAT | DVAR_FLAG_EXTERNAL | DVAR_FLAG_WRITE | DVAR_FLAG_READ
 	};
 
-	enum DvarType : std::uint8_t
+	enum DvarType : std::uint8_t // numbering from Dvar_ValueToString
 	{
 		DVAR_TYPE_BOOL = 0x0,
 		DVAR_TYPE_FLOAT = 0x1,
@@ -367,11 +367,13 @@ namespace game
 		DVAR_TYPE_FLOAT_3 = 0x3,
 		DVAR_TYPE_FLOAT_4 = 0x4,
 		DVAR_TYPE_INT = 0x5,
-		DVAR_TYPE_ENUM = 0x6,
-		DVAR_TYPE_STRING = 0x7,
-		DVAR_TYPE_COLOR = 0x8,
-		DVAR_TYPE_FLOAT_3_COLOR = 0x9,
-		DVAR_TYPE_COUNT = 0xA,
+		DVAR_TYPE_INT64 = 0x6,
+		DVAR_TYPE_UINT64 = 0x7,
+		DVAR_TYPE_ENUM = 0x8,
+		DVAR_TYPE_STRING = 0x9,
+		DVAR_TYPE_COLOR = 0xA,
+		DVAR_TYPE_FLOAT_3_COLOR = 0xB,
+		DVAR_TYPE_COUNT = 0xC,
 
 		boolean = 0,
 		value = 1,
@@ -379,11 +381,14 @@ namespace game
 		vec3 = 3,
 		vec4 = 4,
 		integer = 5,
-		enumeration = 6,
-		string = 7,
-		color = 8,
-		rgb = 9, // Color without alpha
+		integer64 = 6,
+		unsigned_integer64 = 7,
+		enumeration = 8,
+		string = 9,
+		color = 10,
+		rgb = 11, // Color without alpha
 	};
+
 
 	struct DvarValueBool
 	{

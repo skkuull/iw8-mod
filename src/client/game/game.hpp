@@ -59,6 +59,7 @@ namespace game
 
 	int R_TextWidth_fake(const char* text, int maxChars, GfxFont* font);
 	void client_println(int client_num, const std::string& text);
+	bool cheats_ok(int client_num = -1, bool print = false);
 	bool IsPartySystemActive();
 	void verify_game_version();
 }

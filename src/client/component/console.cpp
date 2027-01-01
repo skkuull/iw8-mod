@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "console.hpp"
+#include "command.hpp"
 #include "resource.hpp"
 #include "game/game.hpp"
 #include "loader/component_loader.hpp"
@@ -90,7 +91,8 @@ namespace console
 				}
 				else
 				{
-					game::LUI_ExecuteCmd(utils::string::va("%s\n", cmd_input.data()));
+					// this runs on the console's input thread: queue it for the game thread
+					command::execute(cmd_input);
 					goto cmd;
 				}
 			}

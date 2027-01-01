@@ -11,7 +11,6 @@
 #include <utils/string.hpp>
 #include "command.hpp"
 #include "console.hpp"
-#include "xuid.hpp"
 #include "scheduler.hpp"
 #include "fastfiles.hpp"
 
@@ -73,7 +72,7 @@ namespace patches
 			vsnprintf_s(buffer, _TRUNCATE, msg, ap);
 			va_end(ap);
 
-			printf("Error: %s\nCalled, 0x%llX\n", buffer, (uintptr_t)_ReturnAddress());
+			console::error("Com_Error: %s (called from 0x%llX)\n", buffer, reinterpret_cast<uintptr_t>(_ReturnAddress()));
 
 			com_error_hook.invoke<void>(error, "%s", buffer);
 		}
@@ -269,7 +268,7 @@ namespace patches
 			{
 				if (params.size() < 3)
 				{
-					printf("player_respawn <spectate> <resetStance> : respawn player\n");
+					console::info("usage: player_respawn <spectate> <resetStance>\n");
 					return;
 				}
 

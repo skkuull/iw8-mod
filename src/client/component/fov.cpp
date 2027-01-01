@@ -1,6 +1,5 @@
 #include <std_include.hpp>
 
-#include "xuid.hpp"
 #include "dvars.hpp"
 #include "game/game.hpp"
 #include "game/dvars.hpp"

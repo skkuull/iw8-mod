@@ -1,19 +1,20 @@
 #include <std_include.hpp>
-
+#include "loader/component_loader.hpp"
+#include "game_console.hpp"
 #include "command.hpp"
 #include "console.hpp"
+#include "console/autocomplete.hpp"
 #include "branding.hpp"
 #include "scheduler.hpp"
 
 #include "game/game.hpp"
 #include "game/dvars.hpp"
-#include "game_console.hpp"
-#include "loader/component_loader.hpp"
 
-#include <version.hpp>
 #include <utils/string.hpp>
 #include <utils/hook.hpp>
 #include <utils/concurrency.hpp>
+
+#include "version.hpp"
 
 #define console_font game::R_RegisterFont("fonts/fira_mono_regular.ttf", 18)
 #define material_white game::Material_RegisterHandle("white")
@@ -28,12 +29,18 @@ namespace game_console
 			float y{};
 			float left_x{};
 			float font_height{};
-			bool may_auto_complete{};
-			char auto_complete_choice[64]{};
 			int info_line_count{};
 		};
 
-		using output_queue = std::deque<std::string>;
+		struct suggestion_cache
+		{
+			bool valid{};
+			std::string input;
+			std::uint32_t generation{};
+			autocomplete::result result;
+		};
+
+		constexpr std::size_t max_hint_lines = 24;
 
 		struct ingame_console
 		{
@@ -54,16 +61,14 @@ namespace game_console
 		ingame_console con{};
 
 		std::int32_t history_index = -1;
-		std::deque<std::string> history{};
 
-		std::string fixed_input{};
-		std::vector<std::string> matches{};
+		suggestion_cache suggestions{};
 
 		float color_white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-		float color_title[4] = { 0.231, 0.686, 0.878, 1.f };
-		float color_yellow[4] = { 0.922f, 0.859f, 0.f, 1.f };
+		float color_title[4] = { 0.231f, 0.686f, 0.878f, 1.0f };
+		float color_yellow[4] = { 0.922f, 0.859f, 0.0f, 1.0f };
+		float color_highlight[4] = { 1.0f, 1.0f, 1.0f, 0.12f };
 
-		// add our colors
 		game::vec4_t con_inputBoxColor = { 0.118f, 0.118f, 0.118f, 0.85f };
 		game::vec4_t con_inputHintBoxColor = { 0.118f, 0.118f, 0.118f, 0.85f };
 		game::vec4_t con_outputBarColor = { 0.5f, 0.5f, 0.5f, 0.6f };
@@ -73,14 +78,21 @@ namespace game_console
 		game::vec4_t con_inputDvarValueColor = { 1.0f, 1.0f, 0.8f, 1.0f };
 		game::vec4_t con_inputDvarInactiveValueColor = { 0.8f, 0.8f, 0.8f, 1.0f };
 		game::vec4_t con_inputCmdMatchColor = { 0.80f, 0.80f, 1.0f, 1.0f };
+		game::vec4_t con_inputGhostColor = { 0.5f, 0.5f, 0.5f, 1.0f };
+		game::vec4_t con_inputSelectedColor = { 1.0f, 0.8f, 0.3f, 1.0f };
 
 		void clear()
 		{
 			strncpy_s(con.buffer, "", sizeof(con.buffer));
 			con.cursor = 0;
 
-			fixed_input = "";
-			matches.clear();
+			suggestions.valid = false;
+		}
+
+		void set_buffer(const std::string& text)
+		{
+			strncpy_s(con.buffer, text.data(), _TRUNCATE);
+			con.cursor = static_cast<int>(strlen(con.buffer));
 		}
 
 		void print_internal(const std::string& data)
@@ -92,21 +104,12 @@ namespace game_console
 				{
 					con.display_line_offset++;
 				}
-
 				output.push_back(data);
 				if (output.size() > 512)
 				{
 					output.pop_front();
 				}
 			});
-		}
-
-		void toggle_console()
-		{
-			clear();
-
-			con.output_visible = false;
-			*game::keyCatchers ^= 1; // 14EEF1284 idk bro
 		}
 
 		void toggle_console_output()
@@ -148,9 +151,11 @@ namespace game_console
 
 			game::R_AddCmdDrawStretchPic(x, y, w, h, 0.0f, 0.0f, 0.0f, 0.0f, color, material_white);
 			game::R_AddCmdDrawStretchPic(x, y, 2.0f, h, 0.0f, 0.0f, 0.0f, 0.0f, dark_color, material_white);
-			game::R_AddCmdDrawStretchPic((x + w) - 2.0f, y, 2.0f, h, 0.0f, 0.0f, 0.0f, 0.0f, dark_color, material_white);
+			game::R_AddCmdDrawStretchPic((x + w) - 2.0f, y, 2.0f, h, 0.0f, 0.0f, 0.0f, 0.0f, dark_color,
+				material_white);
 			game::R_AddCmdDrawStretchPic(x, y, w, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, dark_color, material_white);
-			game::R_AddCmdDrawStretchPic(x, (y + h) - 2.0f, w, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, dark_color, material_white);
+			game::R_AddCmdDrawStretchPic(x, (y + h) - 2.0f, w, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, dark_color,
+				material_white);
 		}
 
 		void draw_input_box(const int lines, float* color)
@@ -165,7 +170,9 @@ namespace game_console
 
 		void draw_input_text_and_over(const char* str, float* color)
 		{
-			game::R_AddCmdDrawText(str, 0x7FFFFFFF, console_font, con.globals.x, con.globals.y + con.globals.font_height, 1.0f, 1.0f, 0.0f, color, 0);
+			game::R_AddCmdDrawText(str, 0x7FFFFFFF, console_font, con.globals.x,
+				con.globals.y + con.globals.font_height, 1.0f,
+				1.0f, 0.0f, color, 0);
 			con.globals.x = game::R_TextWidth(str, 0, console_font) + con.globals.x + 6.0f;
 		}
 
@@ -187,59 +194,165 @@ namespace game_console
 			game::R_AddCmdDrawText(text, 0x7FFFFFFF, console_font, con.globals.x + offset_x, _y, 1.0f, 1.0f, 0.0f, color, 0);
 		}
 
-		void find_matches(std::string input, std::vector<std::string>& suggestions, const bool exact)
+		void draw_hint_highlight(const int line, const float offset_y = 0.0f)
 		{
-			input = utils::string::to_lower(input);
+			const auto _y = con.globals.y + (con.globals.font_height * (line + 1)) + 18.0f + offset_y;
+			const auto _w = (con.screen_max[0] - con.screen_min[0]) - ((con.globals.x - 6.0f) - con.screen_min[0]) - 8.0f;
 
-			for (int i = 0; i < *game::dvarCount; i++)
+			game::R_AddCmdDrawStretchPic(con.globals.x - 2.0f, _y, _w, con.globals.font_height, 0.0f, 0.0f, 0.0f, 0.0f,
+				color_highlight, material_white);
+		}
+
+		float* get_match_color(const autocomplete::match& match)
+		{
+			switch (match.type)
 			{
-				if (game::dvarPool[i])
+			case autocomplete::match_type::dvar:
+				return con_inputDvarMatchColor;
+			case autocomplete::match_type::command:
+				return con_inputCmdMatchColor;
+			default:
+				return color_white;
+			}
+		}
+
+		float draw_dvar_details(const std::string& name, game::dvar_t* dvar)
+		{
+			const auto height = draw_hint_box(3, con_inputHintBoxColor);
+			const auto offset_value = floor((con.screen_max[0] - con.globals.x) / 4.f);
+
+			draw_hint_text(0, name.data(), con_inputDvarMatchColor);
+			draw_hint_text(0, game::Dvar_ValueToString(dvar, dvar->current),
+				con_inputDvarValueColor, offset_value);
+			draw_hint_text(1, "  default", con_inputDvarInactiveValueColor);
+			draw_hint_text(1, game::Dvar_ValueToString(dvar, dvar->reset),
+				con_inputDvarInactiveValueColor, offset_value);
+			draw_hint_text(2, dvars::dvar_get_description(dvar).data(), color_yellow, 0);
+
+			const auto offset_y = height + 3.f;
+			const auto line_count = dvar->type == game::DvarType::enumeration
+				? dvar->domain.enumeration.stringCount + 1
+				: 1;
+
+			const auto domain_height = draw_hint_box(line_count, con_inputHintBoxColor, 0, offset_y);
+			draw_hint_text(0, dvars::dvar_get_domain(dvar->type, dvar->domain).data(),
+				con_inputCmdMatchColor, 0, offset_y);
+
+			return offset_y + domain_height + 3.f;
+		}
+
+		void draw_match_list(const autocomplete::result& result, const float offset_y = 0.0f)
+		{
+			const auto& matches = result.matches;
+			const auto visible = std::min(matches.size(), max_hint_lines);
+			const auto hidden = matches.size() - visible;
+
+			std::size_t first = 0;
+			if (result.selected >= static_cast<int>(visible))
+			{
+				first = result.selected - visible + 1;
+			}
+
+			draw_hint_box(static_cast<int>(visible + (hidden ? 1 : 0)), con_inputHintBoxColor, 0, offset_y);
+
+			const auto offset_value = floor((con.screen_max[0] - con.globals.x) / 4.f);
+			const auto offset_description = floor((con.screen_max[0] - con.globals.x) / 2.5f);
+
+			for (std::size_t i = 0; i < visible; i++)
+			{
+				const auto index = first + i;
+				const auto& match = matches[index];
+				const auto line = static_cast<int>(i);
+				const auto selected = static_cast<int>(index) == result.selected;
+
+				if (selected)
 				{
-					std::string name = dvars::dvar_get_name(game::dvarPool[i]);
+					draw_hint_highlight(line, offset_y);
+				}
 
-					if (!name.empty())
+				draw_hint_text(line, match.name.data(),
+					selected ? con_inputSelectedColor : get_match_color(match), 0.0f, offset_y);
+
+				if (match.type == autocomplete::match_type::dvar)
+				{
+					draw_hint_text(line, match.description.data(), con_inputDvarValueColor,
+						offset_value, offset_y);
+
+					auto* const dvar = game::Dvar_FindVar(match.name.data());
+					if (dvar && match.description.size() < 0x18)
 					{
-						std::string lower_name = utils::string::to_lower(name);
-
-						if (utils::string::match_compare(input, lower_name, exact))
-						{
-							suggestions.push_back(name);
-						}
-
-						if (exact && suggestions.size() > 1)
-						{
-							return;
-						}
+						draw_hint_text(line, dvars::dvar_get_description(dvar).data(),
+							color_yellow, offset_description, offset_y);
 					}
+				}
+				else if (match.type == autocomplete::match_type::command && !match.description.empty())
+				{
+					draw_hint_text(line, match.description.data(), color_yellow, offset_description, offset_y);
+				}
+				else if (!match.description.empty())
+				{
+					draw_hint_text(line, match.description.data(), con_inputDvarInactiveValueColor,
+						offset_value, offset_y);
 				}
 			}
 
-			if (suggestions.size() == 0 && game::Dvar_FindVar(input.data()))
+			if (hidden)
 			{
-				suggestions.push_back(input);
+				draw_hint_text(static_cast<int>(visible), utils::string::va("... %zu more (tab to cycle)", hidden),
+					con_inputDvarInactiveValueColor, 0.0f, offset_y);
+			}
+		}
+
+		void draw_command_hints(const autocomplete::result& result)
+		{
+			if (result.matches.size() == 1 && result.matches[0].type == autocomplete::match_type::dvar)
+			{
+				if (auto* const dvar = game::Dvar_FindVar(result.matches[0].name.data()))
+				{
+					draw_dvar_details(result.matches[0].name, dvar);
+					return;
+				}
 			}
 
-			std::sort(suggestions.begin(), suggestions.end()); // alphabetize sort
+			draw_match_list(result);
+		}
 
-			game::cmd_function_s* cmd = (*game::cmd_functions);
-			while (cmd)
+		void draw_argument_hints(const autocomplete::result& result)
+		{
+			auto offset_y = 0.0f;
+
+			if (auto* const dvar = game::Dvar_FindVar(result.command.data()); dvar && result.arg_index == 1)
 			{
-				if (cmd->name)
+				const auto name = dvars::dvar_get_name(dvar);
+				offset_y = draw_dvar_details(name.empty() ? result.command : name, dvar);
+
+				if (!result.show_list || result.matches.size() <= 2 || dvar->type == game::DvarType::enumeration)
 				{
-					std::string name = utils::string::to_lower(cmd->name);
-
-					if (utils::string::match_compare(input, name, exact))
+					return;
+				}
+			}
+			else if (!result.show_list)
+			{
+				return;
+			}
+			else if (result.matches.empty())
+			{
+				for (auto* cmd = *game::cmd_functions; cmd; cmd = cmd->next)
+				{
+					if (cmd->name && !_stricmp(cmd->name, result.command.data()))
 					{
-						suggestions.push_back(cmd->name);
-					}
-
-					if (exact && suggestions.size() > 1)
-					{
-						return;
+						draw_hint_box(1, con_inputHintBoxColor);
+						draw_hint_text(0, cmd->name, con_inputCmdMatchColor);
+						break;
 					}
 				}
 
-				cmd = cmd->next;
+				return;
+			}
+
+			if (!result.matches.empty())
+			{
+				draw_match_list(result, offset_y);
 			}
 		}
 
@@ -254,135 +367,49 @@ namespace game_console
 			draw_input_text_and_over("IW8-Mod: " VERSION ">", color_title);
 
 			con.globals.left_x = con.globals.x;
-			con.globals.auto_complete_choice[0] = 0;
 
 			game::R_AddCmdDrawTextWithCursor(con.buffer, 0x7FFFFFFF, console_font, 18, con.globals.x,
 				con.globals.y + con.globals.font_height, 1.0f, 1.0f, 0, color_white, 0,
 				con.cursor, '|');
 
-			// check if using a prefixed '/' or not
-			const auto input = con.buffer[1] && (con.buffer[0] == '/' || con.buffer[0] == '\\')
-				? std::string(con.buffer).substr(1)
-				: std::string(con.buffer);
-
-			if (!input.length())
+			const std::string input = con.buffer;
+			if (input.empty())
 			{
 				return;
 			}
 
-			if (input != fixed_input)
+			const auto generation = autocomplete::get_generation();
+			if (!suggestions.valid || suggestions.input != input || suggestions.generation != generation)
 			{
-				matches.clear();
-
-				if (input.find(" ") != std::string::npos)
-				{
-					find_matches(input.substr(0, input.find(" ")), matches, true);
-				}
-				else
-				{
-					find_matches(input, matches, false);
-				}
-
-				fixed_input = input;
+				suggestions.result = autocomplete::query(input);
+				suggestions.input = input;
+				suggestions.generation = generation;
+				suggestions.valid = true;
 			}
 
-			con.globals.may_auto_complete = false;
-			if (matches.size() > 24)
+			const auto& result = suggestions.result;
+
+			if (con.cursor == static_cast<int>(input.size()))
 			{
-				draw_hint_box(1, con_inputHintBoxColor);
-				draw_hint_text(0, utils::string::va("%i matches (too many to show here. press shift+tilde to open full console, press tab to print all matches)", matches.size()),
-					con_inputDvarMatchColor);
+				const auto ghost = autocomplete::get_ghost_text(result);
+				if (!ghost.empty())
+				{
+					const auto x = con.globals.x + static_cast<float>(game::R_TextWidth(con.buffer, 0, console_font));
+					game::R_AddCmdDrawText(ghost.data(), 0x7FFFFFFF, console_font, x, con.globals.y + con.globals.font_height,
+						1.0f, 1.0f, 0.0f, con_inputGhostColor, 0);
+				}
 			}
-			else if (matches.size() == 1)
+
+			if (result.arg_index == 0)
 			{
-				auto* const dvar = game::Dvar_FindVar(matches[0].data());
-				const auto line_count = dvar ? 3 : 1;
-
-				const auto height = draw_hint_box(line_count, con_inputHintBoxColor);
-				draw_hint_text(0, matches[0].data(), dvar
-					? con_inputDvarMatchColor
-					: con_inputCmdMatchColor);
-
-				const auto offset_value = floor((con.screen_max[0] - con.globals.x) / 4.f);
-				const auto offset_description = floor((con.screen_max[0] - con.globals.x) / 2.5f);
-
-				if (dvar)
+				if (!result.matches.empty())
 				{
-
-					draw_hint_text(0, game::Dvar_ValueToString(dvar, dvar->current), con_inputDvarValueColor, offset_value);
-					draw_hint_text(0, dvars::dvar_get_description(dvar).data(), color_yellow, offset_description);
-					draw_hint_text(1, "  default", con_inputDvarInactiveValueColor);
-					draw_hint_text(1, game::Dvar_ValueToString(dvar, dvar->reset), con_inputDvarInactiveValueColor, offset_value);
-
-					const auto offset_y = height + 3.f;
-					const auto line_count_ = dvar->type == game::DvarType::enumeration
-						? dvar->domain.enumeration.stringCount + 1
-						: 1;
-
-					draw_hint_box(line_count_, con_inputHintBoxColor, 0, offset_y);
-					draw_hint_text(0, dvars::dvar_get_domain(dvar->type, dvar->domain).data(),
-						con_inputCmdMatchColor, 0, offset_y);
+					draw_command_hints(result);
 				}
-
-				game::cmd_function_s* cmd = (*game::cmd_functions);
-				while (cmd)
-				{
-					if (matches[0] == cmd->name)
-					{
-						const std::string desc = command::get_description(matches[0]);
-						if (!desc.empty()) draw_hint_text(0, desc.data(), color_yellow, offset_description);
-						break;
-					}
-					cmd = cmd->next;
-				}
-
-				strncpy_s(con.globals.auto_complete_choice, matches[0].data(), 64);
-				con.globals.may_auto_complete = true;
 			}
-			else if (matches.size() > 1)
+			else
 			{
-				draw_hint_box(static_cast<int>(matches.size()), con_inputHintBoxColor);
-
-				const auto offset_value = floor((con.screen_max[0] - con.globals.x) / 4.f);
-				const auto offset_description = floor((con.screen_max[0] - con.globals.x) / 2.5f);
-
-				for (size_t i = 0; i < matches.size(); i++)
-				{
-					auto* const dvar = game::Dvar_FindVar(matches[i].data());
-
-					draw_hint_text(static_cast<int>(i), matches[i].data(),
-						dvar
-						? con_inputDvarMatchColor
-						: con_inputCmdMatchColor);
-
-					if (dvar)
-					{
-						const auto value = game::Dvar_ValueToString(dvar, dvar->current);
-						draw_hint_text(static_cast<int>(i), value,
-							con_inputDvarValueColor, offset_value);
-
-						if (strlen(value) < 0x18)
-						{
-							draw_hint_text(static_cast<int>(i), dvars::dvar_get_description(dvar).data(),
-								color_yellow, offset_description);
-						}
-					}
-
-					game::cmd_function_s* cmd = (*game::cmd_functions);
-					while (cmd)
-					{
-						if (matches[i] == cmd->name)
-						{
-							const std::string desc = command::get_description(matches[i]);
-							if (!desc.empty()) draw_hint_text(static_cast<int>(i), desc.data(), color_yellow, offset_description);
-							break;
-						}
-						cmd = cmd->next;
-					}
-				}
-
-				strncpy_s(con.globals.auto_complete_choice, matches[0].data(), 64);
-				con.globals.may_auto_complete = true;
+				draw_argument_hints(result);
 			}
 		}
 
@@ -404,7 +431,7 @@ namespace game_console
 				y = y + (remainingSpace * percentageAbove);
 			}
 
-			draw_box(_x, y, 10.0f, _height, con_outputBarColor);
+			draw_box(_x, y, 10.0f, _height, con_outputSliderColor);
 		}
 
 		void draw_output_text(const float x, float y, output_queue& output)
@@ -454,11 +481,6 @@ namespace game_console
 
 			if (*game::keyCatchers & 1)
 			{
-				if (!(*game::keyCatchers & 1))
-				{
-					con.output_visible = false;
-				}
-
 				if (con.output_visible)
 				{
 					draw_output_window();
@@ -496,6 +518,55 @@ namespace game_console
 		}
 	}
 
+	bool is_console_open()
+	{
+		return (*game::keyCatchers & 1) != 0;
+	}
+
+	void toggle_console()
+	{
+		clear();
+		history_index = -1;
+
+		con.output_visible = false;
+		*game::keyCatchers ^= 1;
+	}
+
+	void execute(const std::string& input)
+	{
+		if (input.find_first_not_of(" \t") == std::string::npos)
+		{
+			return;
+		}
+
+		console::info("]%s\n", input.data());
+		autocomplete::add_history(input);
+
+		const auto command = autocomplete::prepare_command(input);
+		if (!command.empty())
+		{
+			command::execute(command);
+		}
+	}
+
+	void access_output(const std::function<void(const output_queue&)>& callback)
+	{
+		con.output.access([&](const output_queue& output)
+		{
+			callback(output);
+		});
+	}
+
+	void clear_output()
+	{
+		con.line_count = 0;
+		con.display_line_offset = 0;
+		con.output.access([](output_queue& output)
+		{
+			output.clear();
+		});
+	}
+
 	bool console_char_event(const int local_client_num, const int key)
 	{
 		if (key == game::keyNum_t::K_GRAVE ||
@@ -513,29 +584,11 @@ namespace game_console
 
 		if (*game::keyCatchers & 1)
 		{
-			if (key == game::keyNum_t::K_TAB) // tab (auto complete)
+			if (key == game::keyNum_t::K_TAB)
 			{
-				if (con.globals.may_auto_complete)
-				{
-					const auto first_char = con.buffer[0];
-
-					clear();
-
-					if (first_char == '\\' || first_char == '/')
-					{
-						con.buffer[0] = first_char;
-						con.buffer[1] = '\0';
-					}
-
-					strncat_s(con.buffer, con.globals.auto_complete_choice, 64);
-					con.cursor = static_cast<int>(std::string(con.buffer).length());
-
-					if (con.cursor != 254)
-					{
-						con.buffer[con.cursor++] = ' ';
-						con.buffer[con.cursor] = '\0';
-					}
-				}
+				const auto shift_down = game::playerKeys[local_client_num].keys[game::keyNum_t::K_LSHIFT].down;
+				set_buffer(autocomplete::complete(con.buffer, shift_down));
+				return false;
 			}
 
 			if (key == 'v' - 'a' + 1) // paste
@@ -557,14 +610,9 @@ namespace game_console
 			if (key == 'c' - 'a' + 1) // clear
 			{
 				clear();
-				con.line_count = 0;
-				con.display_line_offset = 0;
-				con.output.access([](output_queue& output)
-				{
-					output.clear();
-				});
+				clear_output();
 				history_index = -1;
-				history.clear();
+				autocomplete::clear_history();
 
 				return false;
 			}
@@ -604,155 +652,170 @@ namespace game_console
 		return true;
 	}
 
-	bool console_key_event(const int local_client_num, const int key, const int down)
+	namespace
 	{
-		if (key == game::keyNum_t::K_GRAVE || key == game::keyNum_t::K_TILDE)
-		{
-			if (!down)
-			{
-				return false;
-			}
+		std::unordered_set<int> swallowed_keys;
 
-			const auto shift_down = game::playerKeys[local_client_num].keys[game::keyNum_t::K_LSHIFT].down;
-			if (shift_down)
+		bool handle_key_event(const int local_client_num, const int key, const int down)
+		{
+			if (key == game::keyNum_t::K_GRAVE || key == game::keyNum_t::K_TILDE)
 			{
-				if (!(*game::keyCatchers & 1))
+				if (!down)
 				{
-					toggle_console();
+					return false;
 				}
 
-				toggle_console_output();
+				const auto shift_down = game::playerKeys[local_client_num].keys[game::keyNum_t::K_LSHIFT].down;
+				if (shift_down)
+				{
+					if (!(*game::keyCatchers & 1))
+					{
+						toggle_console();
+					}
+
+					toggle_console_output();
+					return false;
+				}
+
+				toggle_console();
+
 				return false;
 			}
 
-			toggle_console();
+			if (*game::keyCatchers & 1)
+			{
+				if (key == game::keyNum_t::K_ESCAPE && down)
+				{
+					toggle_console();
+					return false;
+				}
 
+				if (down)
+				{
+					const auto& history = autocomplete::get_history();
+
+					if (key == game::keyNum_t::K_UPARROW)
+					{
+						if (++history_index >= static_cast<int>(history.size()))
+						{
+							history_index = static_cast<int>(history.size()) - 1;
+						}
+
+						clear();
+
+						if (history_index != -1)
+						{
+							set_buffer(history.at(history_index));
+						}
+					}
+					else if (key == game::keyNum_t::K_DOWNARROW)
+					{
+						if (--history_index < -1)
+						{
+							history_index = -1;
+						}
+
+						clear();
+
+						if (history_index != -1)
+						{
+							set_buffer(history.at(history_index));
+						}
+					}
+
+					if (key == game::keyNum_t::K_RIGHTARROW)
+					{
+						if (con.cursor < strlen(con.buffer))
+						{
+							con.cursor++;
+						}
+
+						return false;
+					}
+
+					if (key == game::keyNum_t::K_LEFTARROW)
+					{
+						if (con.cursor > 0)
+						{
+							con.cursor--;
+						}
+
+						return false;
+					}
+
+					if (key == game::keyNum_t::K_HOME)
+					{
+						con.cursor = 0;
+						return false;
+					}
+
+					if (key == game::keyNum_t::K_END)
+					{
+						con.cursor = static_cast<int>(strlen(con.buffer));
+						return false;
+					}
+
+					if (key == game::keyNum_t::K_DEL)
+					{
+						const auto length = strlen(con.buffer);
+						if (static_cast<size_t>(con.cursor) < length)
+						{
+							memmove(con.buffer + con.cursor, con.buffer + con.cursor + 1, length - con.cursor);
+						}
+
+						return false;
+					}
+
+					//scroll through output
+					if (key == game::keyNum_t::K_MWHEELUP || key == game::keyNum_t::K_PGUP)
+					{
+						con.output.access([](output_queue& output)
+						{
+							if (output.size() > con.visible_line_count && con.display_line_offset > 0)
+							{
+								con.display_line_offset--;
+							}
+						});
+					}
+					else if (key == game::keyNum_t::K_MWHEELDOWN || key == game::keyNum_t::K_PGDN)
+					{
+						con.output.access([](output_queue& output)
+						{
+							if (output.size() > con.visible_line_count
+								&& con.display_line_offset < (output.size() - con.visible_line_count))
+							{
+								con.display_line_offset++;
+							}
+						});
+					}
+
+					if (key == game::keyNum_t::K_ENTER)
+					{
+						execute(con.buffer);
+						history_index = -1;
+						clear();
+					}
+				}
+			}
+
+			return true;
+		}
+	}
+
+	bool console_key_event(const int local_client_num, const int key, const int down)
+	{
+		if (!down && swallowed_keys.erase(key))
+		{
 			return false;
 		}
 
-		if (*game::keyCatchers & 1)
+		const auto result = handle_key_event(local_client_num, key, down);
+		if (down && !result)
 		{
-			if (down)
-			{
-				if (key == game::keyNum_t::K_UPARROW)
-				{
-					if (++history_index >= history.size())
-					{
-						history_index = static_cast<int>(history.size()) - 1;
-					}
-
-					clear();
-
-					if (history_index != -1)
-					{
-						strncpy_s(con.buffer, history.at(history_index).c_str(), 0x100);
-						con.cursor = static_cast<int>(strlen(con.buffer));
-					}
-				}
-				else if (key == game::keyNum_t::K_DOWNARROW)
-				{
-					if (--history_index < -1)
-					{
-						history_index = -1;
-					}
-
-					clear();
-
-					if (history_index != -1)
-					{
-						strncpy_s(con.buffer, history.at(history_index).c_str(), 0x100);
-						con.cursor = static_cast<int>(strlen(con.buffer));
-					}
-				}
-
-				if (key == game::keyNum_t::K_RIGHTARROW)
-				{
-					if (con.cursor < strlen(con.buffer))
-					{
-						con.cursor++;
-					}
-
-					return false;
-				}
-
-				if (key == game::keyNum_t::K_LEFTARROW)
-				{
-					if (con.cursor > 0)
-					{
-						con.cursor--;
-					}
-
-					return false;
-				}
-
-				//scroll through output
-				if (key == game::keyNum_t::K_MWHEELUP || key == game::keyNum_t::K_PGUP)
-				{
-					con.output.access([](output_queue& output)
-					{
-						if (output.size() > con.visible_line_count && con.display_line_offset > 0)
-						{
-							con.display_line_offset--;
-						}
-					});
-				}
-				else if (key == game::keyNum_t::K_MWHEELDOWN || key == game::keyNum_t::K_PGDN)
-				{
-					con.output.access([](output_queue& output)
-					{
-						if (output.size() > con.visible_line_count
-							&& con.display_line_offset < (output.size() - con.visible_line_count))
-						{
-							con.display_line_offset++;
-						}
-					});
-				}
-
-				if (key == game::keyNum_t::K_ENTER)
-				{
-					if (!fixed_input.empty())
-					{
-						con.output_visible = false;
-						*game::keyCatchers ^= 1;
-						game::LUI_ExecuteCmd(utils::string::va("%s \n", fixed_input.data()));
-					}
-
-					if (history_index != -1)
-					{
-						const auto itr = history.begin() + history_index;
-
-						if (*itr == con.buffer)
-						{
-							history.erase(history.begin() + history_index);
-						}
-					}
-
-					history.push_front(con.buffer);
-
-					printf("]%s\n", con.buffer);
-
-					if (history.size() > 10)
-					{
-						history.erase(history.begin() + 10);
-					}
-
-					history_index = -1;
-
-					clear();
-				}
-
-				if (key == game::keyNum_t::K_TAB && std::strlen(con.buffer) >= 2 && matches.size() > 24)
-				{
-					printf("]%s\n", con.buffer);
-					for (const auto& match : matches)
-					{
-						printf("\t%s\n", match.data());
-					}
-				}
-			}
+			swallowed_keys.insert(key);
 		}
 
-		return true;
+		return result;
 	}
 
 	class component final : public component_interface
@@ -774,22 +837,15 @@ namespace game_console
 			con.globals.y = 0.0f;
 			con.globals.left_x = 0.0f;
 			con.globals.font_height = 0.0f;
-			con.globals.may_auto_complete = false;
 			con.globals.info_line_count = 0;
-			strncpy_s(con.globals.auto_complete_choice, "", 64);
 
 			// add clear command
 			command::add("clear", [&]()
 			{
 				clear();
-				con.line_count = 0;
-				con.display_line_offset = 0;
-				con.output.access([](output_queue& output)
-				{
-					output.clear();
-				});
+				clear_output();
 				history_index = -1;
-				history.clear();
+				autocomplete::clear_history();
 			});
 		}
 	};
