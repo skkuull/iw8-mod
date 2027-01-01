@@ -5,9 +5,61 @@
 #include <utils/string.hpp>
 #include <utils/hook.hpp>
 
+namespace
+{
+	constexpr uint64_t game_image_base = 0x140000000;
+
+	utils::hook::detour nt_map_view_of_section_hook;
+	thread_local bool map_at_game_base = false;
+
+	NTSTATUS NTAPI nt_map_view_of_section_stub(HANDLE section, HANDLE process, void** base, ULONG_PTR zero_bits,
+		SIZE_T commit_size, LARGE_INTEGER* offset, SIZE_T* view_size, DWORD inherit, ULONG allocation_type, ULONG protect)
+	{
+		if (map_at_game_base && base && !*base)
+		{
+			map_at_game_base = false;
+
+			const auto original_size = view_size ? *view_size : 0;
+			*base = reinterpret_cast<void*>(game_image_base);
+
+			const auto status = nt_map_view_of_section_hook.invoke<NTSTATUS>(section, process, base, zero_bits,
+				commit_size, offset, view_size, inherit, allocation_type, protect);
+			if (NT_SUCCESS(status))
+			{
+				return status;
+			}
+
+			*base = nullptr;
+			if (view_size)
+			{
+				*view_size = original_size;
+			}
+		}
+
+		return nt_map_view_of_section_hook.invoke<NTSTATUS>(section, process, base, zero_bits,
+			commit_size, offset, view_size, inherit, allocation_type, protect);
+	}
+
+	utils::nt::library load_at_game_base(const std::string& filename)
+	{
+		const utils::nt::library ntdll{"ntdll.dll"};
+		nt_map_view_of_section_hook.create(ntdll.get_proc<void*>("NtMapViewOfSection"), nt_map_view_of_section_stub);
+
+		map_at_game_base = true;
+		const auto target = utils::nt::library::load(filename);
+		const auto error = GetLastError();
+		map_at_game_base = false;
+
+		nt_map_view_of_section_hook.clear();
+		SetLastError(error);
+
+		return target;
+	}
+}
+
 FARPROC loader::load_library(const std::string& filename, uint64_t* base_address) const
 {
-	const auto target = utils::nt::library::load(filename);
+	const auto target = load_at_game_base(filename);
 	if (!target)
 	{
 		throw std::runtime_error(utils::string::va("Failed to map binary '%s' (Windows error %lu)",
