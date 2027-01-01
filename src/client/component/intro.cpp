@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "loader/component_loader.hpp"
+#include "optimization.hpp"
 
 #include "game/game.hpp"
 
@@ -21,7 +22,7 @@ namespace intro
 		{
 			if (name == "startup"s)
 			{
-				if (utils::flags::has_flag("nointro"))
+				if (utils::flags::has_flag("nointro") || optimization::should_skip_intro())
 				{
 					return;
 				}

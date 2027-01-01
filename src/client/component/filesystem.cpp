@@ -4,6 +4,7 @@
 
 #include "auth.hpp"
 #include "dvars.hpp"
+#include "optimization.hpp"
 
 #include "game/game.hpp"
 
@@ -48,7 +49,11 @@ namespace filesystem
 			const DWORD disposition, const DWORD flags, const HANDLE template_file)
 		{
 			const auto instance_path = get_instance_cache_path(name);
-			return CreateFileW(instance_path.empty() ? name : instance_path.data(), access, sharing, attributes, disposition, flags, template_file);
+			const auto* target = instance_path.empty() ? name : instance_path.data();
+			const auto filtered_flags = optimization::filter_create_file_w_flags(target, access, flags);
+			const auto handle = CreateFileW(target, access, sharing, attributes, disposition, filtered_flags, template_file);
+			optimization::track_file_open(handle, target, access, filtered_flags);
+			return handle;
 		}
 
 		utils::hook::detour fs_startup_hook;

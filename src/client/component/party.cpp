@@ -296,7 +296,8 @@ namespace party
 			return;
 		}
 
-		if (game::Com_FrontEnd_IsInFrontEnd() && !game::Com_FrontEndScene_IsLoaded())
+		const auto* frontend_scene = game::Dvar_FindVar("frontEndSceneEnabled");
+		if (game::Com_FrontEnd_IsInFrontEnd() && (!frontend_scene || frontend_scene->current.enabled) && !game::Com_FrontEndScene_IsLoaded())
 		{
 			console::error("The menu is still loading, try again in a moment.\n");
 			return;

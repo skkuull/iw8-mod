@@ -72,6 +72,33 @@ FARPROC loader::load_library(const std::string& filename, uint64_t* base_address
 	this->load_exception_table(target);
 	this->load_tls(target);
 
+	using prefetch_virtual_memory_fn = BOOL(WINAPI*)(HANDLE, ULONG_PTR, PWIN32_MEMORY_RANGE_ENTRY, ULONG);
+	static const auto prefetch_fn = utils::nt::library{"kernel32.dll"}.get_proc<prefetch_virtual_memory_fn>("PrefetchVirtualMemory");
+	if (prefetch_fn)
+	{
+		const auto headers = target.get_section_headers();
+		std::vector<WIN32_MEMORY_RANGE_ENTRY> ranges;
+		ranges.reserve(headers.size());
+		for (const auto* section : headers)
+		{
+			const auto size = section->Misc.VirtualSize ? section->Misc.VirtualSize : section->SizeOfRawData;
+			if (!size)
+			{
+				continue;
+			}
+
+			ranges.push_back({
+				target.get_ptr() + section->VirtualAddress,
+				static_cast<SIZE_T>(size)
+			});
+		}
+
+		if (!ranges.empty())
+		{
+			prefetch_fn(GetCurrentProcess(), ranges.size(), ranges.data(), 0);
+		}
+	}
+
 	return FARPROC(target.get_ptr() + target.get_relative_entry_point());
 }
 
@@ -100,6 +127,9 @@ void loader::load_imports(const utils::nt::library& target) const
 			name_table_entry = reinterpret_cast<uintptr_t*>(target.get_ptr() + descriptor->FirstThunk);
 		}
 
+		utils::nt::library library{};
+		bool library_loaded = false;
+
 		while (*name_table_entry)
 		{
 			FARPROC function = nullptr;
@@ -121,7 +151,12 @@ void loader::load_imports(const utils::nt::library& target) const
 			if (this->import_resolver_) function = FARPROC(this->import_resolver_(name, function_name));
 			if (!function)
 			{
-				auto library = utils::nt::library::load(name);
+				if (!library_loaded)
+				{
+					library = utils::nt::library::load(name);
+					library_loaded = true;
+				}
+
 				if (library)
 				{
 					function = GetProcAddress(library, function_procname);

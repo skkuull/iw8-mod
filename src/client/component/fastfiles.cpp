@@ -8,6 +8,7 @@
 #include "game/dvars.hpp"
 #include "loadscreen.hpp"
 #include "localized_strings.hpp"
+#include "optimization.hpp"
 #include "loader/component_loader.hpp"
 
 #include <version.hpp>
@@ -36,7 +37,7 @@ namespace fastfiles
 	namespace
 	{
 		char last_zone_name[256]{};
-		char last_asset_name[256]{};
+		void* volatile last_asset_data = nullptr;
 		volatile int last_asset_type = -1;
 		volatile int pending_asset_type = -1;
 
@@ -50,7 +51,9 @@ namespace fastfiles
 				fastfile = zone_name;
 			});
 
-			return db_try_load_x_file_internal_hook.invoke<void>(zone_name, parent_zone_name, zone_flags, is_base_map, process_pre_loaded_zone, was_paused, failure_mode);
+			optimization::begin_zone_load(zone_name);
+			db_try_load_x_file_internal_hook.invoke<void>(zone_name, parent_zone_name, zone_flags, is_base_map, process_pre_loaded_zone, was_paused, failure_mode);
+			optimization::end_zone_load(zone_name);
 		}
 
 		utils::hook::detour db_init_load_x_file_hook;
@@ -259,8 +262,7 @@ namespace fastfiles
 			const auto result = db_add_xasset_hook.invoke<game::XAssetHeader>(type, header_ptr);
 			pending_asset_type = -1;
 
-			const auto* name = header.data ? game::DB_GetXAssetHeaderName(header) : nullptr;
-			strncpy_s(last_asset_name, name ? name : "", _TRUNCATE);
+			last_asset_data = header.data;
 			last_asset_type = type;
 
 			return result;
@@ -290,6 +292,11 @@ namespace fastfiles
 		game::XAssetHeader db_find_xasset_header_stub(game::XAssetType type, const char* name, const int allow_create_default)
 		{
 			auto result = db_find_xasset_header_hook.invoke<game::XAssetHeader>(type, name, allow_create_default);
+			if (type != game::ASSET_TYPE_STRINGTABLE && result.data)
+			{
+				return result;
+			}
+
 			if (type == game::ASSET_TYPE_STRINGTABLE && result.data && loadscreen::is_map_table(name))
 			{
 				result.stringTable = loadscreen::get_map_table(result.stringTable);
@@ -391,8 +398,12 @@ namespace fastfiles
 			return type >= 0 && type < game::ASSET_TYPE_COUNT ? game::g_assetNames[type] : "none";
 		};
 
+		game::XAssetHeader header{};
+		header.data = last_asset_data;
+		const auto* name = header.data ? game::DB_GetXAssetHeaderName(header) : nullptr;
+
 		return utils::string::va("zone: %s, last asset: %s (%s), adding: %s",
-			last_zone_name, last_asset_name, type_name(last_asset_type), type_name(pending_asset_type));
+			last_zone_name, name ? name : "", type_name(last_asset_type), type_name(pending_asset_type));
 	}
 
 	class component final : public component_interface

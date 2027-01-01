@@ -148,6 +148,23 @@ namespace game
 	WEAK symbol<XAssetHeader(XAssetType type, XAssetHeader* header)> DB_AddXAsset{ 0x1411A9C90 };
 	WEAK symbol<bool(std::int32_t type, void(__cdecl*)(XAssetHeader, void*), const void* inData)> DB_EnumXSafeAssets_FastFile{ 0x1411AA5B0 };
 	WEAK symbol<bool(std::int32_t type, void(__cdecl*)(XAssetHeader, void*), const void* inData, bool includeStashed)> DB_EnumXAssets_FastFile{ 0x1411AA730 };
+	WEAK symbol<bool(void* auth_state, const std::uint8_t* chunk, bool* is_hash_table)> DB_AuthLoad_VerifyChunk{ 0x140D87AF0 };
+	WEAK symbol<int(std::uint8_t* inflator)> DB_AuthLoad_Inflate{ 0x140D87E40 };
+	WEAK symbol<bool(std::uint8_t* inflator)> DB_Inflate_Internal{ 0x140D89E10 };
+	WEAK symbol<void(const std::uint8_t* data, std::uint32_t size, std::uint8_t out[32])> DB_SHA256{ 0x1411A73D0 };
+	WEAK symbol<bool(const char* name, const void* header)> XPak_VerifyPakfile{ 0x14159F800 };
+	WEAK symbol<bool(int local_client, int controller, const char* name, bool flag)> Cmd_Exec_ExecuteFromFastfile{ 0x141297140 };
+	WEAK symbol<void()> Stream_AlwaysLoaded_Update{ 0x1413A53C0 };
+	WEAK symbol<bool()> Stream_AlwaysLoaded_IsLoading{ 0x1413A51A0 };
+	WEAK symbol<bool()> Stream_AlwaysLoaded_TimedOut{ 0x1413A51E0 };
+	WEAK symbol<void(void* loader)> DB_AsyncIWFileLoad_BatchRead{ 0x140D86B70 };
+	WEAK symbol<void(void* loader, std::uint8_t* out, std::uint64_t size)> DB_AsyncIWFileLoad_ReadDataAuthCmp{ 0x140D87470 };
+	WEAK symbol<void(void* read_buf, void* loader, void* stream)> DB_AsyncIWFileLoad_SetupDecompressor{ 0x140D876D0 };
+	WEAK symbol<int(std::uint8_t* inflator, const void* src, void* dst, std::uint32_t src_size, std::uint32_t dst_size)> DB_Block_DecompressOodle{ 0x140D89940 };
+	WEAK symbol<int(std::uint8_t* inflator, const void* src, void* dst, std::uint32_t src_size, std::uint32_t dst_size)> DB_Block_DecompressLZ4{ 0x140D89860 };
+	WEAK symbol<int(std::uint8_t* inflator, const void* src, void* dst, std::uint32_t src_size, std::uint32_t dst_size)> DB_Block_DecompressStored{ 0x140D89920 };
+	using oodle_decompress_fn = std::int64_t(*)(const void* comp_buf, std::int64_t comp_size, void* raw_buf, std::int64_t raw_size, int fuzz_safe, int check_crc, int verbosity, void* dec_buf_base, std::int64_t dec_buf_size, void* fp_callback, void* callback_user_data, void* decoder_memory, std::int64_t decoder_memory_size, int thread_phase);
+	WEAK symbol<oodle_decompress_fn> OodleLZ_Decompress_ptr{ 0x142352458 };
 
 	// FS_*
 	WEAK symbol<void(int h, const char* fmt, ...)> FS_Printf{ 0x1413DA3D0 };
