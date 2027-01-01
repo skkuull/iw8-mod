@@ -100,6 +100,19 @@ namespace optimization
 		constexpr std::size_t prefetch_max_ranges = 1U << 20;
 		constexpr std::uint64_t prefetch_min_free_ram = 4ULL << 30;
 
+		constexpr std::uint32_t zone_cache_magic = 0x31435A49;
+		constexpr std::uint32_t zone_cache_version = 1;
+		constexpr std::uint32_t zone_cache_block_size = 256U << 10;
+		constexpr std::uint32_t zone_cache_batch_blocks = 32;
+		constexpr std::size_t zone_cache_chunk_size = 4U << 20;
+		constexpr std::uint64_t zone_cache_min_size = 2ULL << 20;
+		constexpr std::uint64_t zone_cache_max_disk_bytes = 2560ULL << 20;
+		constexpr std::uint64_t zone_cache_max_queue_bytes = 1200ULL << 20;
+
+		constexpr std::uintptr_t addr_bd_nat_discovery_cfg_ctor = 0x14217E480;
+		constexpr std::uintptr_t addr_aftermath_init_1 = 0x1418BB160;
+		constexpr std::uintptr_t addr_aftermath_init_2 = 0x1418BB3E0;
+
 		using lz4_decompress_fn = int(*)(const void* src, void* dst, int dst_size);
 		using stream_decompressor_step_fn = int(*)(std::uint8_t* ctx);
 
@@ -114,6 +127,8 @@ namespace optimization
 		game::dvar_t* opt_parallel_stream_decompress = nullptr;
 		game::dvar_t* opt_buffered_casc_io = nullptr;
 		game::dvar_t* opt_hdd_prefetch = nullptr;
+		game::dvar_t* opt_zone_cache = nullptr;
+		game::dvar_t* opt_fast_net_init = nullptr;
 
 		utils::hook::detour db_sha256_hook;
 		utils::hook::detour xpak_verify_pakfile_hook;
@@ -124,6 +139,9 @@ namespace optimization
 		utils::hook::detour cmd_exec_from_fastfile_hook;
 		utils::hook::detour alwaysloaded_update_hook;
 		utils::hook::detour alwaysloaded_timed_out_hook;
+		utils::hook::detour load_archive_data_hook;
+		utils::hook::detour db_read_xfile_hook;
+		utils::hook::detour bd_nat_discovery_cfg_ctor_hook;
 
 		std::atomic<std::uint64_t> alwaysloaded_last_update{ 0 };
 		std::atomic<std::uint64_t> alwaysloaded_last_check{ 0 };
@@ -278,7 +296,8 @@ namespace optimization
 
 				relative = lower.substr(game_root.size());
 				return relative.rfind(L"data\\data\\", 0) == 0 ||
-					relative.ends_with(L".psob");
+					relative.ends_with(L".psob") ||
+					relative.ends_with(L".sabs");
 			}
 
 			void on_open(HANDLE handle, const wchar_t* name, const DWORD access)
@@ -557,7 +576,7 @@ namespace optimization
 					}
 					std::wstring rel(reinterpret_cast<const wchar_t*>(buf.data() + pos), len);
 					pos += len * sizeof(wchar_t);
-					if (rel.rfind(L"data\\data\\", 0) == 0 || rel.ends_with(L".psob"))
+					if (rel.rfind(L"data\\data\\", 0) == 0 || rel.ends_with(L".psob") || rel.ends_with(L".sabs"))
 					{
 						rfiles[i].path = game_root + rel;
 					}
@@ -1656,6 +1675,9 @@ namespace optimization
 			dvars::override::register_bool("r_preloadShadersResetPSOStoreBetweenGameModes", false, game::DVAR_FLAG_NONE);
 			dvars::override::register_int("r_preloadShadersWorkersOverride", 6, 1, 6, game::DVAR_FLAG_NONE);
 			dvars::override::register_bool("nvidia_highlights_enabled", false, game::DVAR_FLAG_NONE);
+			dvars::override::register_int("stream_syncMP_maxTimeSeconds", 0, 0, 300, game::DVAR_FLAG_NONE);
+			dvars::override::register_int("stream_syncMPTRWorld_maxTimeSeconds", 0, 0, 300, game::DVAR_FLAG_NONE);
+			dvars::override::register_int("stream_syncMPTRWorld_trPortion_maxTimeSeconds", 0, 0, 300, game::DVAR_FLAG_NONE);
 			dvars::override::register_bool("net_upnp_enabled", false, game::DVAR_FLAG_NONE);
 			dvars::override::register_bool("dlog_enabled", false, game::DVAR_FLAG_NONE);
 			dvars::override::register_bool("online_analytics_streamer_enabled", false, game::DVAR_FLAG_NONE);
@@ -1675,8 +1697,949 @@ namespace optimization
 			}
 
 			std::wstring lower = lower_copy(name);
-			return lower.find(L"\\data\\data\\data.") != std::wstring::npos ||
-				lower.find(L"/data/data/data.") != std::wstring::npos;
+			return lower.find(L"\\data\\") != std::wstring::npos ||
+				lower.find(L"/data/") != std::wstring::npos;
+		}
+
+		std::uint32_t lz4_compress_block(const std::uint8_t* src, const std::uint32_t src_size, std::uint8_t* dst, const std::uint32_t dst_cap)
+		{
+			if (src_size < 16 || dst_cap < 8)
+			{
+				return 0;
+			}
+
+			std::uint32_t table[4096]{};
+			const auto* ip = src;
+			const auto* anchor = src;
+			const auto* src_end = src + src_size;
+			const auto* mf_limit = src_end - 12;
+			const auto* match_limit = src_end - 5;
+			auto* op = dst;
+			auto* dst_end = dst + dst_cap;
+
+			auto hash4 = [](const std::uint32_t v) -> std::uint32_t
+			{
+				return (v * 2654435761U) >> 20;
+			};
+
+			auto read32 = [](const std::uint8_t* p) -> std::uint32_t
+			{
+				std::uint32_t v = 0;
+				std::memcpy(&v, p, sizeof(v));
+				return v;
+			};
+
+			auto write16 = [](std::uint8_t* p, const std::uint16_t v)
+			{
+				std::memcpy(p, &v, sizeof(v));
+			};
+
+			++ip;
+			while (ip < mf_limit)
+			{
+				const auto cur = read32(ip);
+				const auto h = hash4(cur);
+				const auto ref_idx = table[h];
+				const auto cur_idx = static_cast<std::uint32_t>(ip - src);
+				table[h] = cur_idx;
+
+				if (ref_idx == 0 || cur_idx - ref_idx > 65535U || read32(src + ref_idx) != cur)
+				{
+					++ip;
+					continue;
+				}
+
+				const auto* match = src + ref_idx;
+				const auto lit_len = static_cast<std::uint32_t>(ip - anchor);
+				if (op + 1 + lit_len + (lit_len / 255) + 4 >= dst_end)
+				{
+					return 0;
+				}
+
+				auto* token = op++;
+				if (lit_len >= 15)
+				{
+					*token = 0xF0;
+					auto rem = lit_len - 15;
+					while (rem >= 255)
+					{
+						*op++ = 255;
+						rem -= 255;
+					}
+					*op++ = static_cast<std::uint8_t>(rem);
+				}
+				else
+				{
+					*token = static_cast<std::uint8_t>(lit_len << 4);
+				}
+
+				if (lit_len > 0)
+				{
+					std::memcpy(op, anchor, lit_len);
+					op += lit_len;
+				}
+
+				write16(op, static_cast<std::uint16_t>(ip - match));
+				op += 2;
+
+				const auto* m_end = ip + 4;
+				const auto* m_ref = match + 4;
+				while (m_end < match_limit && *m_end == *m_ref)
+				{
+					++m_end;
+					++m_ref;
+				}
+
+				const auto match_len = static_cast<std::uint32_t>(m_end - ip - 4);
+				if (match_len >= 15)
+				{
+					*token |= 0x0F;
+					auto rem = match_len - 15;
+					while (rem >= 255)
+					{
+						*op++ = 255;
+						rem -= 255;
+						if (op >= dst_end)
+						{
+							return 0;
+						}
+					}
+					*op++ = static_cast<std::uint8_t>(rem);
+				}
+				else
+				{
+					*token |= static_cast<std::uint8_t>(match_len);
+				}
+
+				ip = m_end;
+				anchor = ip;
+			}
+
+			const auto last_lits = static_cast<std::uint32_t>(src_end - anchor);
+			if (op + 1 + last_lits + (last_lits / 255) >= dst_end)
+			{
+				return 0;
+			}
+
+			if (last_lits >= 15)
+			{
+				*op++ = 0xF0;
+				auto rem = last_lits - 15;
+				while (rem >= 255)
+				{
+					*op++ = 255;
+					rem -= 255;
+				}
+				*op++ = static_cast<std::uint8_t>(rem);
+			}
+			else
+			{
+				*op++ = static_cast<std::uint8_t>(last_lits << 4);
+			}
+
+			if (last_lits > 0)
+			{
+				std::memcpy(op, anchor, last_lits);
+				op += last_lits;
+			}
+
+			return static_cast<std::uint32_t>(op - dst);
+		}
+
+		bool lz4_self_test()
+		{
+			static std::atomic<int> result{ -1 };
+			const auto cached = result.load(std::memory_order_acquire);
+			if (cached >= 0)
+			{
+				return cached == 1;
+			}
+
+			constexpr std::uint32_t test_size = 65536;
+			std::vector<std::uint8_t> raw(test_size);
+			std::vector<std::uint8_t> comp(test_size);
+			std::vector<std::uint8_t> dec(test_size);
+
+			std::uint32_t rng = 0x13579BDFU;
+			for (std::uint32_t i = 0; i < test_size; ++i)
+			{
+				if ((i & 0x3FFU) < 0x280U)
+				{
+					raw[i] = static_cast<std::uint8_t>((i & 0x1FU) ^ 0x5AU);
+				}
+				else
+				{
+					rng = rng * 1664525U + 1013904223U;
+					raw[i] = static_cast<std::uint8_t>(rng >> 24);
+				}
+			}
+
+			const auto comp_size = lz4_compress_block(raw.data(), test_size, comp.data(), test_size - 1);
+			bool ok = false;
+			if (comp_size > 0 && comp_size < test_size)
+			{
+				const auto lz4_fn = reinterpret_cast<lz4_decompress_fn>(addr_lz4_decompress);
+				ok = lz4_fn(comp.data(), dec.data(), static_cast<int>(test_size)) >= 0 &&
+					std::memcmp(raw.data(), dec.data(), test_size) == 0;
+			}
+
+			result.store(ok ? 1 : 0, std::memory_order_release);
+			return ok;
+		}
+
+		std::uint64_t fnv1a_update(std::uint64_t hash, const void* data, const std::size_t size)
+		{
+			const auto* bytes = static_cast<const std::uint8_t*>(data);
+			for (std::size_t i = 0; i < size; ++i)
+			{
+				hash ^= bytes[i];
+				hash *= 1099511628211ULL;
+			}
+			return hash;
+		}
+
+		std::uint64_t compute_zone_fingerprint(const std::uint8_t* tempdata, const char* zone_name)
+		{
+			std::uint64_t h = 14695981039346656037ULL;
+			const auto name_len = zone_name ? std::strlen(zone_name) : 0;
+			h = fnv1a_update(h, zone_name, name_len);
+
+			const auto total_size = *reinterpret_cast<const std::uint64_t*>(tempdata + 0x130);
+			const auto patch_count = *reinterpret_cast<const std::uint32_t*>(tempdata + 0x538);
+			h = fnv1a_update(h, &total_size, sizeof(total_size));
+			h = fnv1a_update(h, &patch_count, sizeof(patch_count));
+
+			const auto* ff_loader = *reinterpret_cast<const std::uint8_t* const*>(tempdata + 0x5C8);
+			if (ff_loader)
+			{
+				const auto ff_size = *reinterpret_cast<const std::uint64_t*>(ff_loader + loader_file_size_offset);
+				h = fnv1a_update(h, &ff_size, sizeof(ff_size));
+				const auto* inflator = *reinterpret_cast<const std::uint8_t* const*>(ff_loader + loader_inflator_offset);
+				if (inflator)
+				{
+					h = fnv1a_update(h, inflator + 0x8E9F0, 256);
+				}
+			}
+
+			const auto safe_patches = std::min<std::uint32_t>(patch_count, 32);
+			for (std::uint32_t i = 0; i < safe_patches; ++i)
+			{
+				const auto* p_loader = *reinterpret_cast<const std::uint8_t* const*>(tempdata + 0x5F0 + i * 8);
+				if (p_loader)
+				{
+					const auto p_size = *reinterpret_cast<const std::uint64_t*>(p_loader + loader_file_size_offset);
+					h = fnv1a_update(h, &p_size, sizeof(p_size));
+				}
+				const auto* p_name = reinterpret_cast<const char*>(tempdata + 0x198 + i * 0x1D0);
+				h = fnv1a_update(h, p_name, strnlen(p_name, 128));
+			}
+
+			return h;
+		}
+
+		struct iw8zc_header_t
+		{
+			std::uint32_t magic;
+			std::uint32_t version;
+			std::uint64_t fingerprint;
+			std::uint64_t total_bytes;
+			std::uint32_t block_size;
+			std::uint32_t block_count;
+		};
+
+		struct iw8zc_block_desc_t
+		{
+			std::uint64_t offset;
+			std::uint32_t comp_size;
+			std::uint32_t raw_size;
+		};
+
+		struct zone_cache_reader_t
+		{
+			struct batch_slot_t
+			{
+				std::vector<std::uint8_t> raw;
+				std::size_t raw_size = 0;
+				std::size_t raw_pos = 0;
+				bool valid = false;
+			};
+
+			HANDLE file = INVALID_HANDLE_VALUE;
+			std::vector<iw8zc_block_desc_t> blocks;
+			std::uint64_t total_bytes = 0;
+			std::uint64_t delivered_bytes = 0;
+			std::uint32_t next_block = 0;
+			bool failed = false;
+
+			batch_slot_t slots[2]{};
+			int active_slot = 0;
+
+			std::mutex prefetch_mutex;
+			std::condition_variable prefetch_cv;
+			std::thread prefetch_thread;
+			bool prefetch_requested = false;
+			bool prefetch_done = true;
+			bool stop_prefetch = false;
+			int prefetch_target_slot = 1;
+
+			bool load_batch_into(const int slot_idx)
+			{
+				auto& slot = slots[slot_idx];
+				slot.valid = false;
+				slot.raw_size = 0;
+				slot.raw_pos = 0;
+
+				if (next_block >= blocks.size() || failed)
+				{
+					return false;
+				}
+
+				const auto start_blk = next_block;
+				const auto count = std::min<std::uint32_t>(zone_cache_batch_blocks,
+					static_cast<std::uint32_t>(blocks.size() - start_blk));
+				next_block += count;
+
+				const auto first_off = blocks[start_blk].offset;
+				const auto& last_blk = blocks[start_blk + count - 1];
+				const auto comp_span = static_cast<std::size_t>((last_blk.offset + last_blk.comp_size) - first_off);
+
+				std::size_t total_raw = 0;
+				std::vector<std::size_t> raw_offsets(count);
+				for (std::uint32_t i = 0; i < count; ++i)
+				{
+					raw_offsets[i] = total_raw;
+					total_raw += blocks[start_blk + i].raw_size;
+				}
+
+				std::vector<std::uint8_t> comp_buf(comp_span);
+				LARGE_INTEGER seek_pos{};
+				seek_pos.QuadPart = static_cast<LONGLONG>(first_off);
+				if (!SetFilePointerEx(file, seek_pos, nullptr, FILE_BEGIN))
+				{
+					failed = true;
+					return false;
+				}
+
+				std::size_t got_total = 0;
+				while (got_total < comp_span)
+				{
+					DWORD got = 0;
+					const auto want = static_cast<DWORD>(std::min<std::size_t>(comp_span - got_total, 16U << 20));
+					if (!ReadFile(file, comp_buf.data() + got_total, want, &got, nullptr) || !got)
+					{
+						failed = true;
+						return false;
+					}
+					got_total += got;
+				}
+
+				if (slot.raw.size() < total_raw)
+				{
+					slot.raw.resize(total_raw);
+				}
+
+				const auto lz4_fn = reinterpret_cast<lz4_decompress_fn>(addr_lz4_decompress);
+				std::atomic<bool> ok{ true };
+				decompress_pool.parallel_for(count, [&](const std::size_t i)
+				{
+					const auto& bd = blocks[start_blk + i];
+					const auto* src = comp_buf.data() + static_cast<std::size_t>(bd.offset - first_off);
+					auto* dst = slot.raw.data() + raw_offsets[i];
+					if (bd.comp_size == bd.raw_size)
+					{
+						std::memcpy(dst, src, bd.raw_size);
+					}
+					else if (lz4_fn(src, dst, static_cast<int>(bd.raw_size)) < 0)
+					{
+						ok.store(false, std::memory_order_relaxed);
+					}
+				});
+
+				if (!ok.load(std::memory_order_relaxed))
+				{
+					failed = true;
+					return false;
+				}
+
+				slot.raw_size = total_raw;
+				slot.valid = true;
+				return true;
+			}
+
+			void start_prefetch_worker()
+			{
+				if (prefetch_thread.joinable())
+				{
+					return;
+				}
+
+				prefetch_thread = std::thread([this]()
+				{
+					while (true)
+					{
+						int target = 1;
+						{
+							std::unique_lock lock(prefetch_mutex);
+							prefetch_cv.wait(lock, [this] { return stop_prefetch || prefetch_requested; });
+							if (stop_prefetch)
+							{
+								return;
+							}
+							target = prefetch_target_slot;
+							prefetch_requested = false;
+						}
+
+						load_batch_into(target);
+
+						{
+							std::lock_guard lock(prefetch_mutex);
+							prefetch_done = true;
+						}
+						prefetch_cv.notify_all();
+					}
+				});
+			}
+
+			void schedule_next_prefetch()
+			{
+				if (next_block >= blocks.size() || failed)
+				{
+					return;
+				}
+
+				start_prefetch_worker();
+				{
+					std::lock_guard lock(prefetch_mutex);
+					prefetch_target_slot = active_slot ^ 1;
+					prefetch_done = false;
+					prefetch_requested = true;
+				}
+				prefetch_cv.notify_one();
+			}
+
+			void wait_prefetch()
+			{
+				if (!prefetch_thread.joinable())
+				{
+					return;
+				}
+				std::unique_lock lock(prefetch_mutex);
+				prefetch_cv.wait(lock, [this] { return prefetch_done; });
+			}
+
+			bool read(void* dst, const std::size_t size)
+			{
+				auto* out = static_cast<std::uint8_t*>(dst);
+				std::size_t remaining = size;
+				while (remaining > 0)
+				{
+					auto& cur = slots[active_slot];
+					if (cur.valid && cur.raw_pos < cur.raw_size)
+					{
+						const auto take = std::min(remaining, cur.raw_size - cur.raw_pos);
+						std::memcpy(out, cur.raw.data() + cur.raw_pos, take);
+						cur.raw_pos += take;
+						out += take;
+						remaining -= take;
+						delivered_bytes += take;
+						continue;
+					}
+
+					wait_prefetch();
+					const int other = active_slot ^ 1;
+					if (slots[other].valid && slots[other].raw_pos < slots[other].raw_size)
+					{
+						active_slot = other;
+						schedule_next_prefetch();
+						continue;
+					}
+
+					if (!load_batch_into(active_slot))
+					{
+						return false;
+					}
+					schedule_next_prefetch();
+				}
+
+				return true;
+			}
+
+			void close()
+			{
+				if (prefetch_thread.joinable())
+				{
+					{
+						std::lock_guard lock(prefetch_mutex);
+						stop_prefetch = true;
+					}
+					prefetch_cv.notify_all();
+					prefetch_thread.join();
+				}
+				if (file != INVALID_HANDLE_VALUE)
+				{
+					CloseHandle(file);
+					file = INVALID_HANDLE_VALUE;
+				}
+			}
+
+			~zone_cache_reader_t()
+			{
+				close();
+			}
+		};
+
+		struct zone_cache_recorder_t
+		{
+			std::string zone_name;
+			std::uint64_t fingerprint = 0;
+			std::uint64_t expected_size = 0;
+			std::uint64_t recorded_bytes = 0;
+			std::vector<std::vector<std::uint8_t>> chunks;
+			bool aborted = false;
+
+			void append(const void* data, const std::size_t size)
+			{
+				if (aborted || !size)
+				{
+					return;
+				}
+
+				if (recorded_bytes + size > expected_size)
+				{
+					aborted = true;
+					chunks.clear();
+					return;
+				}
+
+				const auto* src = static_cast<const std::uint8_t*>(data);
+				std::size_t rem = size;
+				while (rem > 0)
+				{
+					if (chunks.empty() || chunks.back().size() == zone_cache_chunk_size)
+					{
+						chunks.emplace_back();
+						chunks.back().reserve(zone_cache_chunk_size);
+					}
+					const auto space = zone_cache_chunk_size - chunks.back().size();
+					const auto take = std::min(rem, space);
+					chunks.back().insert(chunks.back().end(), src, src + take);
+					src += take;
+					rem -= take;
+				}
+				recorded_bytes += size;
+			}
+		};
+
+		struct zone_cache_t
+		{
+			std::filesystem::path dir;
+			std::mutex map_mutex;
+			std::unordered_map<const void*, std::unique_ptr<zone_cache_reader_t>> active_readers;
+			std::unordered_map<const void*, std::unique_ptr<zone_cache_recorder_t>> active_recorders;
+
+			std::mutex queue_mutex;
+			std::condition_variable queue_cv;
+			std::deque<zone_cache_recorder_t> write_queue;
+			std::uint64_t queued_bytes = 0;
+			bool writer_started = false;
+
+			void init()
+			{
+				dir = utils::properties::get_appdata_path() / "zone_cache";
+				std::error_code ec{};
+				std::filesystem::create_directories(dir, ec);
+			}
+
+			std::filesystem::path path_for_zone(const char* zone_name) const
+			{
+				std::string safe(zone_name ? zone_name : "");
+				for (auto& c : safe)
+				{
+					if (!(isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-'))
+					{
+						c = '_';
+					}
+				}
+				return dir / (safe + ".iw8zc");
+			}
+
+			void enforce_lru_cap() const
+			{
+				struct entry_t
+				{
+					std::filesystem::path path;
+					std::uint64_t size;
+					std::filesystem::file_time_type time;
+				};
+
+				std::error_code ec{};
+				std::vector<entry_t> entries;
+				std::uint64_t total = 0;
+				for (const auto& it : std::filesystem::directory_iterator(dir, ec))
+				{
+					if (!it.is_regular_file(ec) || it.path().extension() != ".iw8zc")
+					{
+						continue;
+					}
+					const auto sz = it.file_size(ec);
+					const auto wt = it.last_write_time(ec);
+					entries.push_back({ it.path(), sz, wt });
+					total += sz;
+				}
+
+				if (total <= zone_cache_max_disk_bytes)
+				{
+					return;
+				}
+
+				std::sort(entries.begin(), entries.end(), [](const entry_t& a, const entry_t& b)
+				{
+					return a.time < b.time;
+				});
+
+				for (const auto& e : entries)
+				{
+					if (total <= zone_cache_max_disk_bytes)
+					{
+						break;
+					}
+					if (std::filesystem::remove(e.path, ec))
+					{
+						total -= e.size;
+					}
+				}
+			}
+
+			void ensure_writer_started()
+			{
+				std::lock_guard lock(queue_mutex);
+				if (writer_started)
+				{
+					return;
+				}
+				writer_started = true;
+				std::thread([this]()
+				{
+					SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+					while (true)
+					{
+						zone_cache_recorder_t job;
+						{
+							std::unique_lock qlock(queue_mutex);
+							queue_cv.wait(qlock, [this] { return !write_queue.empty(); });
+							job = std::move(write_queue.front());
+							write_queue.pop_front();
+							queued_bytes -= job.recorded_bytes;
+						}
+						write_job(job);
+					}
+				}).detach();
+			}
+
+			void write_job(const zone_cache_recorder_t& job)
+			{
+				if (job.aborted || job.recorded_bytes < zone_cache_min_size || job.chunks.empty())
+				{
+					return;
+				}
+
+				const auto block_count = static_cast<std::uint32_t>(
+					(job.recorded_bytes + zone_cache_block_size - 1) / zone_cache_block_size);
+				std::vector<std::vector<std::uint8_t>> comp_blocks(block_count);
+				std::vector<iw8zc_block_desc_t> descs(block_count);
+
+				auto copy_slice = [&](const std::uint64_t offset, const std::uint32_t len, std::uint8_t* dst)
+				{
+					std::uint64_t pos = offset;
+					std::uint32_t rem = len;
+					std::uint32_t out_off = 0;
+					while (rem > 0)
+					{
+						const auto ci = static_cast<std::size_t>(pos / zone_cache_chunk_size);
+						const auto co = static_cast<std::size_t>(pos % zone_cache_chunk_size);
+						const auto& ch_vec = job.chunks[ci];
+						const auto take = static_cast<std::uint32_t>(std::min<std::size_t>(rem, ch_vec.size() - co));
+						std::memcpy(dst + out_off, ch_vec.data() + co, take);
+						pos += take;
+						out_off += take;
+						rem -= take;
+					}
+				};
+
+				decompress_pool.parallel_for(block_count, [&](const std::size_t i)
+				{
+					const auto off = static_cast<std::uint64_t>(i) * zone_cache_block_size;
+					const auto raw_size = static_cast<std::uint32_t>(
+						std::min<std::uint64_t>(zone_cache_block_size, job.recorded_bytes - off));
+					std::vector<std::uint8_t> raw(raw_size);
+					copy_slice(off, raw_size, raw.data());
+
+					std::vector<std::uint8_t> comp(raw_size);
+					const auto comp_size = lz4_compress_block(raw.data(), raw_size, comp.data(), raw_size - 1);
+					if (comp_size > 0 && comp_size < raw_size)
+					{
+						comp.resize(comp_size);
+						comp_blocks[i] = std::move(comp);
+						descs[i] = { 0, comp_size, raw_size };
+					}
+					else
+					{
+						comp_blocks[i] = std::move(raw);
+						descs[i] = { 0, raw_size, raw_size };
+					}
+				});
+
+				const auto header_size = sizeof(iw8zc_header_t) + block_count * sizeof(iw8zc_block_desc_t);
+				std::uint64_t cur_off = header_size;
+				for (std::uint32_t i = 0; i < block_count; ++i)
+				{
+					descs[i].offset = cur_off;
+					cur_off += descs[i].comp_size;
+				}
+
+				const auto target_path = path_for_zone(job.zone_name.c_str());
+				const auto tmp_path = target_path.wstring() + L".tmp";
+				HANDLE h = CreateFileW(tmp_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+				if (h == INVALID_HANDLE_VALUE)
+				{
+					return;
+				}
+
+				auto write_all = [&](const void* data, const std::size_t bytes) -> bool
+				{
+					const auto* p = static_cast<const std::uint8_t*>(data);
+					std::size_t rem = bytes;
+					while (rem > 0)
+					{
+						DWORD wrote = 0;
+						const auto want = static_cast<DWORD>(std::min<std::size_t>(rem, 16U << 20));
+						if (!WriteFile(h, p, want, &wrote, nullptr) || !wrote)
+						{
+							return false;
+						}
+						p += wrote;
+						rem -= wrote;
+					}
+					return true;
+				};
+
+				iw8zc_header_t hdr{
+					zone_cache_magic,
+					zone_cache_version,
+					job.fingerprint,
+					job.recorded_bytes,
+					zone_cache_block_size,
+					block_count
+				};
+
+				bool ok = write_all(&hdr, sizeof(hdr)) && write_all(descs.data(), descs.size() * sizeof(iw8zc_block_desc_t));
+				for (std::uint32_t i = 0; ok && i < block_count; ++i)
+				{
+					ok = write_all(comp_blocks[i].data(), comp_blocks[i].size());
+				}
+
+				CloseHandle(h);
+				if (ok)
+				{
+					MoveFileExW(tmp_path.c_str(), target_path.c_str(), MOVEFILE_REPLACE_EXISTING);
+					enforce_lru_cap();
+				}
+				else
+				{
+					DeleteFileW(tmp_path.c_str());
+				}
+			}
+
+			void enqueue_save(zone_cache_recorder_t&& rec)
+			{
+				if (rec.aborted || rec.recorded_bytes < zone_cache_min_size || rec.recorded_bytes != rec.expected_size)
+				{
+					return;
+				}
+
+				ensure_writer_started();
+				{
+					std::lock_guard lock(queue_mutex);
+					if (queued_bytes + rec.recorded_bytes > zone_cache_max_queue_bytes)
+					{
+						return;
+					}
+					queued_bytes += rec.recorded_bytes;
+					write_queue.push_back(std::move(rec));
+				}
+				queue_cv.notify_one();
+			}
+
+			std::unique_ptr<zone_cache_reader_t> try_open_reader(const char* zone_name, const std::uint64_t fp, const std::uint64_t expected_size)
+			{
+				const auto path = path_for_zone(zone_name);
+				HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+					nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+				if (h == INVALID_HANDLE_VALUE)
+				{
+					return nullptr;
+				}
+
+				iw8zc_header_t hdr{};
+				DWORD got = 0;
+				if (!ReadFile(h, &hdr, sizeof(hdr), &got, nullptr) || got != sizeof(hdr) ||
+					hdr.magic != zone_cache_magic || hdr.version != zone_cache_version ||
+					hdr.fingerprint != fp || hdr.total_bytes != expected_size ||
+					hdr.block_size != zone_cache_block_size || hdr.block_count == 0 || hdr.block_count > 65536)
+				{
+					CloseHandle(h);
+					return nullptr;
+				}
+
+				std::vector<iw8zc_block_desc_t> blocks(hdr.block_count);
+				const auto desc_bytes = static_cast<DWORD>(blocks.size() * sizeof(iw8zc_block_desc_t));
+				if (!ReadFile(h, blocks.data(), desc_bytes, &got, nullptr) || got != desc_bytes)
+				{
+					CloseHandle(h);
+					return nullptr;
+				}
+
+				auto reader = std::make_unique<zone_cache_reader_t>();
+				reader->file = h;
+				reader->blocks = std::move(blocks);
+				reader->total_bytes = hdr.total_bytes;
+				if (!reader->load_batch_into(0))
+				{
+					return nullptr;
+				}
+				reader->schedule_next_prefetch();
+				return reader;
+			}
+		};
+
+		zone_cache_t& zone_cache = *new zone_cache_t();
+
+		thread_local zone_cache_reader_t* tls_zc_reader = nullptr;
+		thread_local zone_cache_recorder_t* tls_zc_recorder = nullptr;
+
+		void db_read_xfile_stub(void* ptr, const std::size_t size)
+		{
+			if (tls_zc_reader)
+			{
+				game::DB_LoadTimes_OnFileRead(size);
+				if (tls_zc_reader->read(ptr, size))
+				{
+					game::LoadBar_ReadResident(size);
+					return;
+				}
+				tls_zc_reader = nullptr;
+			}
+
+			db_read_xfile_hook.invoke<void>(ptr, size);
+
+			if (tls_zc_recorder)
+			{
+				tls_zc_recorder->append(ptr, size);
+			}
+		}
+
+		int load_archive_data_stub(void* zone_mem, void* asset_list, const char* zone_name, const bool resuming)
+		{
+			if (!is_dvar_enabled(opt_zone_cache, true) || !zone_mem || !zone_name || !lz4_self_test())
+			{
+				return load_archive_data_hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
+			}
+
+			const auto* tempdata = *reinterpret_cast<const std::uint8_t* const*>(static_cast<const std::uint8_t*>(zone_mem) + 0x60);
+			if (!tempdata)
+			{
+				return load_archive_data_hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
+			}
+
+			const auto total_size = *reinterpret_cast<const std::uint64_t*>(tempdata + 0x130);
+			if (total_size < zone_cache_min_size)
+			{
+				return load_archive_data_hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
+			}
+
+			const auto fp = compute_zone_fingerprint(tempdata, zone_name);
+			zone_cache_reader_t* reader_ptr = nullptr;
+			zone_cache_recorder_t* recorder_ptr = nullptr;
+
+			if (resuming)
+			{
+				std::lock_guard lock(zone_cache.map_mutex);
+				const auto it = zone_cache.active_readers.find(tempdata);
+				if (it != zone_cache.active_readers.end())
+				{
+					reader_ptr = it->second.get();
+				}
+			}
+			else
+			{
+				auto reader = zone_cache.try_open_reader(zone_name, fp, total_size);
+				if (reader)
+				{
+					reader_ptr = reader.get();
+					std::lock_guard lock(zone_cache.map_mutex);
+					zone_cache.active_readers[tempdata] = std::move(reader);
+				}
+				else
+				{
+					auto rec = std::make_unique<zone_cache_recorder_t>();
+					rec->zone_name = zone_name;
+					rec->fingerprint = fp;
+					rec->expected_size = total_size;
+					recorder_ptr = rec.get();
+					std::lock_guard lock(zone_cache.map_mutex);
+					zone_cache.active_recorders[tempdata] = std::move(rec);
+				}
+			}
+
+			auto* prev_reader = tls_zc_reader;
+			auto* prev_recorder = tls_zc_recorder;
+			tls_zc_reader = reader_ptr;
+			tls_zc_recorder = recorder_ptr;
+
+			const auto res = load_archive_data_hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
+
+			tls_zc_reader = prev_reader;
+			tls_zc_recorder = prev_recorder;
+
+			if (reader_ptr && res != 1)
+			{
+				std::lock_guard lock(zone_cache.map_mutex);
+				zone_cache.active_readers.erase(tempdata);
+			}
+
+			if (recorder_ptr)
+			{
+				std::unique_ptr<zone_cache_recorder_t> finished;
+				{
+					std::lock_guard lock(zone_cache.map_mutex);
+					const auto it = zone_cache.active_recorders.find(tempdata);
+					if (it != zone_cache.active_recorders.end())
+					{
+						finished = std::move(it->second);
+						zone_cache.active_recorders.erase(it);
+					}
+				}
+				if (finished && res == 0)
+				{
+					zone_cache.enqueue_save(std::move(*finished));
+				}
+			}
+
+			return res;
+		}
+
+		void* bd_nat_discovery_cfg_ctor_stub(std::uint8_t* cfg)
+		{
+			auto* res = bd_nat_discovery_cfg_ctor_hook.invoke<void*>(cfg);
+			if (is_dvar_enabled(opt_fast_net_init, true) && cfg)
+			{
+				*reinterpret_cast<float*>(cfg + 0x00) = 0.05f;
+				*reinterpret_cast<float*>(cfg + 0x04) = 0.5f;
+				*reinterpret_cast<float*>(cfg + 0x08) = 0.25f;
+				*reinterpret_cast<std::uint32_t*>(cfg + 0x14) = 1;
+				*reinterpret_cast<std::uint32_t*>(cfg + 0x1C) = 50;
+			}
+			return res;
 		}
 	}
 
@@ -1885,6 +2848,7 @@ namespace optimization
 				elapsed_ms_since_start(), has_sha_ni() ? "enabled" : "fallback");
 
 			decompress_pool.ensure_started();
+			zone_cache.init();
 
 			db_sha256_hook.create(game::DB_SHA256, db_sha256_stub);
 			xpak_verify_pakfile_hook.create(game::XPak_VerifyPakfile, xpak_verify_pakfile_stub);
@@ -1892,6 +2856,8 @@ namespace optimization
 			db_auth_load_inflate_hook.create(game::DB_AuthLoad_Inflate, db_auth_load_inflate_stub);
 			db_read_data_auth_cmp_hook.create(game::DB_AsyncIWFileLoad_ReadDataAuthCmp, db_read_data_auth_cmp_stub);
 			stream_decompressor_step_hook.create(addr_stream_decompressor_step, stream_decompressor_step_stub);
+			load_archive_data_hook.create(game::Load_ArchiveData, load_archive_data_stub);
+			db_read_xfile_hook.create(game::DB_ReadXFile, db_read_xfile_stub);
 		}
 
 		void post_unpack() override
@@ -1900,6 +2866,11 @@ namespace optimization
 
 			apply_boot_dvar_overrides();
 
+			constexpr std::uint8_t ret_false[] = { 0x30, 0xC0, 0xC3 };
+			utils::hook::copy(addr_aftermath_init_1, ret_false, sizeof(ret_false));
+			utils::hook::copy(addr_aftermath_init_2, ret_false, sizeof(ret_false));
+
+			bd_nat_discovery_cfg_ctor_hook.create(addr_bd_nat_discovery_cfg_ctor, bd_nat_discovery_cfg_ctor_stub);
 			cmd_exec_from_fastfile_hook.create(game::Cmd_Exec_ExecuteFromFastfile, cmd_exec_from_fastfile_stub);
 			alwaysloaded_update_hook.create(game::Stream_AlwaysLoaded_Update, alwaysloaded_update_stub);
 			alwaysloaded_timed_out_hook.create(game::Stream_AlwaysLoaded_TimedOut, alwaysloaded_timed_out_stub);
@@ -1924,6 +2895,10 @@ namespace optimization
 					"Prefetch recorded game reads in elevator order on startup");
 				opt_skip_intro = game::Dvar_RegisterBool("opt_skipIntro", true, game::DVAR_FLAG_SAVED,
 					"Skip startup intro video on launch");
+				opt_zone_cache = game::Dvar_RegisterBool("opt_zoneCache", true, game::DVAR_FLAG_SAVED,
+					"Cache post-patch fastfile streams with parallel LZ4 decompression");
+				opt_fast_net_init = game::Dvar_RegisterBool("opt_fastNetInit", true, game::DVAR_FLAG_SAVED,
+					"Reduce local NAT discovery timeout for faster startup");
 			}, scheduler::pipeline::renderer);
 		}
 	};

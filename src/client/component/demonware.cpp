@@ -127,7 +127,7 @@ namespace demonware
 				frame_local_qos();
 				frame_relay();
 				frame_publisher_server();
-				std::this_thread::sleep_for(5ms);
+				std::this_thread::sleep_for(1ms);
 			}
 		}
 

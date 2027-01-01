@@ -382,5 +382,10 @@ namespace game
 
 	WEAK symbol<int(char* buf, const unsigned __int64 maxlen, const char* format, ...)> bdSnprintf{ 0x140F6D700 };
 
+	WEAK symbol<void(std::size_t bytes)> DB_LoadTimes_OnFileRead{ 0x140D8CEC0 };
+	WEAK symbol<void(std::size_t bytes)> LoadBar_ReadResident{ 0x1410E75A0 };
+	WEAK symbol<void(void* ptr, std::size_t size)> DB_ReadXFile{ 0x1411A85D0 };
+	WEAK symbol<int(void* zone_mem, void* asset_list, const char* zone_name, bool resuming)> Load_ArchiveData{ 0x1411B27E0 };
+
 	WEAK symbol<DWORD> threadIds{ 0x14D57F420 };
 }
