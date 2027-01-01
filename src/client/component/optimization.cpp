@@ -92,10 +92,10 @@ namespace optimization
 		constexpr std::uintptr_t addr_stream_decompressor_step = 0x1413AA780;
 		constexpr std::uintptr_t addr_lz4_decompress = 0x141F8B5F0;
 
-		constexpr std::uint32_t prefetch_magic = 0x31465049;
+		constexpr std::uint32_t prefetch_magic = 0x32465049;
 		constexpr std::uint64_t prefetch_batch_bytes = 256ULL << 20;
 		constexpr std::uint64_t prefetch_merge_gap = 1ULL << 20;
-		constexpr std::uint64_t prefetch_budget_bytes = 10ULL << 30;
+		constexpr std::uint64_t prefetch_budget_bytes = 2ULL << 30;
 		constexpr DWORD prefetch_chunk_bytes = 4U << 20;
 		constexpr std::size_t prefetch_max_ranges = 1U << 20;
 		constexpr std::uint64_t prefetch_min_free_ram = 4ULL << 30;
@@ -106,15 +106,40 @@ namespace optimization
 		constexpr std::uint32_t zone_cache_batch_blocks = 32;
 		constexpr std::size_t zone_cache_chunk_size = 4U << 20;
 		constexpr std::uint64_t zone_cache_min_size = 2ULL << 20;
-		constexpr std::uint64_t zone_cache_max_disk_bytes = 2560ULL << 20;
-		constexpr std::uint64_t zone_cache_max_queue_bytes = 1200ULL << 20;
+		constexpr std::uint64_t zone_cache_max_disk_bytes = 4096ULL << 20;
+		constexpr std::uint64_t zone_cache_max_queue_bytes = 1600ULL << 20;
+
+		constexpr std::uint32_t xpak_cache_magic = 0x31435058;
+		constexpr std::uint32_t xpak_cache_version = 1;
+		constexpr std::uint32_t xpak_cache_max_read = 0x100000U;
+		constexpr std::uint64_t xpak_cache_max_disk_bytes = 512ULL << 20;
+		constexpr std::uint64_t xpak_cache_max_queue_bytes = 256ULL << 20;
 
 		constexpr std::uintptr_t addr_bd_nat_discovery_cfg_ctor = 0x14217E480;
 		constexpr std::uintptr_t addr_aftermath_init_1 = 0x1418BB160;
 		constexpr std::uintptr_t addr_aftermath_init_2 = 0x1418BB3E0;
 
+		constexpr std::uintptr_t addr_check_first_snapshot_min_delay = 0x1410C8F10;
+		constexpr std::uintptr_t addr_stream_load_sync_is_complete = 0x1413AE270;
+		constexpr std::uintptr_t addr_stream_register_dvars = 0x1413AC200;
+		constexpr std::uintptr_t addr_stream_loader_queue_read = 0x1413B7710;
+		constexpr std::uintptr_t addr_stream_loader_read_complete = 0x1413B7870;
+		constexpr std::uintptr_t addr_stream_loader_dummy_cb = 0x1413AD630;
+		constexpr std::uintptr_t addr_xpak_get_name = 0x14159ED70;
+		constexpr std::uintptr_t addr_preload_archive_data = 0x1411B2B70;
+
+		constexpr std::uintptr_t addr_dvar_stream_file_buffers = 0x14E2F9130;
+		constexpr std::uintptr_t addr_dvar_stream_inflight_images_kb = 0x14E2F9140;
+		constexpr std::uintptr_t addr_dvar_stream_inflight_meshes_kb = 0x14E2F9148;
+		constexpr std::uintptr_t addr_dvar_stream_inflight_generics_kb = 0x14E2F9150;
+		constexpr std::uintptr_t addr_dvar_stream_max_pak_gap_kb = 0x14E2F9158;
+		constexpr std::uintptr_t addr_dvar_stream_primer_reads = 0x14E2F9170;
+		constexpr std::uintptr_t addr_dvar_stream_primer_reads_load = 0x14E2F9178;
+
 		using lz4_decompress_fn = int(*)(const void* src, void* dst, int dst_size);
 		using stream_decompressor_step_fn = int(*)(std::uint8_t* ctx);
+		using xpak_get_name_fn = const char*(*)(std::uint32_t xpak_idx);
+		using stream_cb_op_fn = void(*)(void* dst, const void* src, int op);
 
 		opt_clock::time_point process_start_time{};
 
@@ -129,6 +154,8 @@ namespace optimization
 		game::dvar_t* opt_hdd_prefetch = nullptr;
 		game::dvar_t* opt_zone_cache = nullptr;
 		game::dvar_t* opt_fast_net_init = nullptr;
+		game::dvar_t* opt_fast_map_load = nullptr;
+		game::dvar_t* opt_xpak_cache = nullptr;
 
 		utils::hook::detour db_sha256_hook;
 		utils::hook::detour xpak_verify_pakfile_hook;
@@ -140,8 +167,14 @@ namespace optimization
 		utils::hook::detour alwaysloaded_update_hook;
 		utils::hook::detour alwaysloaded_timed_out_hook;
 		utils::hook::detour load_archive_data_hook;
+		utils::hook::detour preload_archive_data_hook;
 		utils::hook::detour db_read_xfile_hook;
 		utils::hook::detour bd_nat_discovery_cfg_ctor_hook;
+		utils::hook::detour check_first_snapshot_min_delay_hook;
+		utils::hook::detour stream_load_sync_is_complete_hook;
+		utils::hook::detour stream_register_dvars_hook;
+		utils::hook::detour stream_loader_queue_read_hook;
+		utils::hook::detour stream_loader_read_complete_hook;
 
 		std::atomic<std::uint64_t> alwaysloaded_last_update{ 0 };
 		std::atomic<std::uint64_t> alwaysloaded_last_check{ 0 };
@@ -152,6 +185,11 @@ namespace optimization
 		std::atomic<bool> sha_ni_available{ false };
 
 		worker_pool_t& decompress_pool = *new worker_pool_t();
+
+		struct zone_cache_reader_t;
+		struct zone_cache_recorder_t;
+		thread_local zone_cache_reader_t* tls_zc_reader = nullptr;
+		thread_local zone_cache_recorder_t* tls_zc_recorder = nullptr;
 
 		struct stream_slice_t
 		{
@@ -521,6 +559,8 @@ namespace optimization
 
 			void replay_loop()
 			{
+				SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+
 				HANDLE h = CreateFileW(trace_path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
 					OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 				if (h == INVALID_HANDLE_VALUE)
@@ -640,7 +680,7 @@ namespace optimization
 
 		BOOL WINAPI read_file_stub(HANDLE file, LPVOID buffer, DWORD size, LPDWORD bytes_read, LPOVERLAPPED overlapped)
 		{
-			if (prefetcher.recording.load(std::memory_order_relaxed) && prefetcher.tracked_handles.load(std::memory_order_relaxed))
+			if (!tls_zc_reader && prefetcher.recording.load(std::memory_order_relaxed) && prefetcher.tracked_handles.load(std::memory_order_relaxed))
 			{
 				LARGE_INTEGER pos{};
 				bool known = true;
@@ -1401,10 +1441,11 @@ namespace optimization
 				const auto lz4_fn = reinterpret_cast<lz4_decompress_fn>(addr_lz4_decompress);
 				std::atomic<bool> failed{ false };
 
+				const auto* stage = comp_stage.data();
 				decompress_pool.parallel_for(batch_count, [&](const std::size_t idx)
 				{
 					const auto& b = batch[idx];
-					const auto* src = comp_stage.data() + b.comp_offset;
+					const auto* src = stage + b.comp_offset;
 					auto* dst = out_cursor + b.out_offset;
 
 					if (is_oodle)
@@ -2514,9 +2555,6 @@ namespace optimization
 
 		zone_cache_t& zone_cache = *new zone_cache_t();
 
-		thread_local zone_cache_reader_t* tls_zc_reader = nullptr;
-		thread_local zone_cache_recorder_t* tls_zc_recorder = nullptr;
-
 		void db_read_xfile_stub(void* ptr, const std::size_t size)
 		{
 			if (tls_zc_reader)
@@ -2538,23 +2576,23 @@ namespace optimization
 			}
 		}
 
-		int load_archive_data_stub(void* zone_mem, void* asset_list, const char* zone_name, const bool resuming)
+		int run_archive_with_zone_cache(utils::hook::detour& hook, void* zone_mem, void* asset_list, const char* zone_name, const bool resuming)
 		{
 			if (!is_dvar_enabled(opt_zone_cache, true) || !zone_mem || !zone_name || !lz4_self_test())
 			{
-				return load_archive_data_hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
+				return hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
 			}
 
 			const auto* tempdata = *reinterpret_cast<const std::uint8_t* const*>(static_cast<const std::uint8_t*>(zone_mem) + 0x60);
 			if (!tempdata)
 			{
-				return load_archive_data_hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
+				return hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
 			}
 
 			const auto total_size = *reinterpret_cast<const std::uint64_t*>(tempdata + 0x130);
 			if (total_size < zone_cache_min_size)
 			{
-				return load_archive_data_hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
+				return hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
 			}
 
 			const auto fp = compute_zone_fingerprint(tempdata, zone_name);
@@ -2564,10 +2602,13 @@ namespace optimization
 			if (resuming)
 			{
 				std::lock_guard lock(zone_cache.map_mutex);
-				const auto it = zone_cache.active_readers.find(tempdata);
-				if (it != zone_cache.active_readers.end())
+				if (const auto it = zone_cache.active_readers.find(tempdata); it != zone_cache.active_readers.end())
 				{
 					reader_ptr = it->second.get();
+				}
+				else if (const auto rit = zone_cache.active_recorders.find(tempdata); rit != zone_cache.active_recorders.end())
+				{
+					recorder_ptr = rit->second.get();
 				}
 			}
 			else
@@ -2596,7 +2637,7 @@ namespace optimization
 			tls_zc_reader = reader_ptr;
 			tls_zc_recorder = recorder_ptr;
 
-			const auto res = load_archive_data_hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
+			const auto res = hook.invoke<int>(zone_mem, asset_list, zone_name, resuming);
 
 			tls_zc_reader = prev_reader;
 			tls_zc_recorder = prev_recorder;
@@ -2607,7 +2648,7 @@ namespace optimization
 				zone_cache.active_readers.erase(tempdata);
 			}
 
-			if (recorder_ptr)
+			if (recorder_ptr && res != 1)
 			{
 				std::unique_ptr<zone_cache_recorder_t> finished;
 				{
@@ -2628,6 +2669,16 @@ namespace optimization
 			return res;
 		}
 
+		int load_archive_data_stub(void* zone_mem, void* asset_list, const char* zone_name, const bool resuming)
+		{
+			return run_archive_with_zone_cache(load_archive_data_hook, zone_mem, asset_list, zone_name, resuming);
+		}
+
+		int preload_archive_data_stub(void* zone_mem, void* asset_list, const char* zone_name, const bool resuming)
+		{
+			return run_archive_with_zone_cache(preload_archive_data_hook, zone_mem, asset_list, zone_name, resuming);
+		}
+
 		void* bd_nat_discovery_cfg_ctor_stub(std::uint8_t* cfg)
 		{
 			auto* res = bd_nat_discovery_cfg_ctor_hook.invoke<void*>(cfg);
@@ -2640,6 +2691,482 @@ namespace optimization
 				*reinterpret_cast<std::uint32_t*>(cfg + 0x1C) = 50;
 			}
 			return res;
+		}
+
+		bool check_first_snapshot_min_delay_stub(const bool force)
+		{
+			if (is_dvar_enabled(opt_fast_map_load, true))
+			{
+				return true;
+			}
+
+			return check_first_snapshot_min_delay_hook.invoke<bool>(force);
+		}
+
+		int stream_load_sync_is_complete_stub(const float target_quality, const int unk_edx, const int max_time_sec,
+			const int tr_max_time_sec, float* out_pct)
+		{
+			if (is_dvar_enabled(opt_fast_map_load, true) && max_time_sec == 0)
+			{
+				if (out_pct)
+				{
+					*out_pct = 100.0f;
+				}
+				return 2;
+			}
+
+			return stream_load_sync_is_complete_hook.invoke<int>(target_quality, unk_edx, max_time_sec, tr_max_time_sec, out_pct);
+		}
+
+		void set_raw_dvar_int(const std::uintptr_t ptr_addr, const int val)
+		{
+			auto* d = *reinterpret_cast<game::dvar_t**>(ptr_addr);
+			if (d)
+			{
+				game::Dvar_SetInt(d, val);
+			}
+		}
+
+		void stream_register_dvars_stub()
+		{
+			stream_register_dvars_hook.invoke<void>();
+
+			set_raw_dvar_int(addr_dvar_stream_file_buffers, 32);
+			set_raw_dvar_int(addr_dvar_stream_inflight_images_kb, 65536);
+			set_raw_dvar_int(addr_dvar_stream_inflight_meshes_kb, 65536);
+			set_raw_dvar_int(addr_dvar_stream_inflight_generics_kb, 16384);
+			set_raw_dvar_int(addr_dvar_stream_max_pak_gap_kb, 1024);
+			set_raw_dvar_int(addr_dvar_stream_primer_reads, 16);
+			set_raw_dvar_int(addr_dvar_stream_primer_reads_load, 16);
+		}
+
+		struct xpak_key_t
+		{
+			std::uint64_t name_hash = 0;
+			std::uint64_t file_offset = 0;
+			std::uint32_t read_size = 0;
+
+			bool operator==(const xpak_key_t& other) const
+			{
+				return name_hash == other.name_hash &&
+					file_offset == other.file_offset &&
+					read_size == other.read_size;
+			}
+		};
+
+		struct xpak_key_hash_t
+		{
+			std::size_t operator()(const xpak_key_t& k) const noexcept
+			{
+				std::size_t h = static_cast<std::size_t>(k.name_hash);
+				h ^= static_cast<std::size_t>(k.file_offset) + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
+				h ^= static_cast<std::size_t>(k.read_size) + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
+				return h;
+			}
+		};
+
+		struct xpak_idx_header_t
+		{
+			std::uint32_t magic;
+			std::uint32_t version;
+		};
+
+		struct xpak_idx_entry_t
+		{
+			std::uint64_t name_hash;
+			std::uint64_t file_offset;
+			std::uint64_t data_offset;
+			std::uint32_t read_size;
+			std::uint32_t reserved;
+		};
+
+		struct xpak_write_job_t
+		{
+			xpak_key_t key;
+			std::vector<std::uint8_t> data;
+		};
+
+		struct xpak_cache_t
+		{
+			std::filesystem::path dir;
+			std::filesystem::path bin_path;
+			std::filesystem::path idx_path;
+
+			std::shared_mutex index_lock;
+			std::unordered_map<xpak_key_t, std::uint64_t, xpak_key_hash_t> index;
+			std::uint64_t bin_write_offset = 0;
+			bool initialized = false;
+			bool idx_has_header = false;
+
+			std::mutex pending_mutex;
+			std::unordered_map<const void*, xpak_key_t> pending_reads;
+
+			std::mutex queue_mutex;
+			std::condition_variable queue_cv;
+			std::deque<xpak_write_job_t> write_queue;
+			std::uint64_t queued_bytes = 0;
+			bool writer_started = false;
+
+			worker_pool_t io_pool{};
+
+			void init()
+			{
+				dir = utils::properties::get_appdata_path() / "xpak_cache";
+				std::error_code ec{};
+				std::filesystem::create_directories(dir, ec);
+				bin_path = dir / "xpak_cache.bin";
+				idx_path = dir / "xpak_cache.idx";
+
+				io_pool.max_threads = 4;
+				io_pool.thread_priority = THREAD_PRIORITY_ABOVE_NORMAL;
+
+				std::uint64_t bin_size = 0;
+				HANDLE hbin = CreateFileW(bin_path.c_str(), GENERIC_READ,
+					FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+					OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+				if (hbin != INVALID_HANDLE_VALUE)
+				{
+					LARGE_INTEGER li{};
+					if (GetFileSizeEx(hbin, &li) && li.QuadPart > 0)
+					{
+						bin_size = static_cast<std::uint64_t>(li.QuadPart);
+					}
+					CloseHandle(hbin);
+				}
+
+				std::unique_lock lock(index_lock);
+				bin_write_offset = bin_size;
+
+				HANDLE hidx = CreateFileW(idx_path.c_str(), GENERIC_READ,
+					FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+					OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+				if (hidx != INVALID_HANDLE_VALUE)
+				{
+					xpak_idx_header_t hdr{};
+					DWORD got = 0;
+					if (ReadFile(hidx, &hdr, sizeof(hdr), &got, nullptr) && got == sizeof(hdr) &&
+						hdr.magic == xpak_cache_magic && hdr.version == xpak_cache_version)
+					{
+						idx_has_header = true;
+						xpak_idx_entry_t batch[256]{};
+						while (ReadFile(hidx, batch, sizeof(batch), &got, nullptr) && got >= sizeof(xpak_idx_entry_t))
+						{
+							const auto count = got / sizeof(xpak_idx_entry_t);
+							for (std::size_t i = 0; i < count; ++i)
+							{
+								const auto& e = batch[i];
+								if (e.read_size > 0 && e.read_size <= xpak_cache_max_read &&
+									e.data_offset + e.read_size <= bin_size)
+								{
+									index[{ e.name_hash, e.file_offset, e.read_size }] = e.data_offset;
+								}
+							}
+						}
+					}
+					CloseHandle(hidx);
+				}
+
+				initialized = true;
+			}
+
+			bool try_lookup(const xpak_key_t& key, std::uint64_t& out_offset)
+			{
+				if (!initialized)
+				{
+					return false;
+				}
+
+				std::shared_lock lock(index_lock);
+				const auto it = index.find(key);
+				if (it == index.end())
+				{
+					return false;
+				}
+				out_offset = it->second;
+				return true;
+			}
+
+			void ensure_writer_started()
+			{
+				std::lock_guard lock(queue_mutex);
+				if (writer_started)
+				{
+					return;
+				}
+				writer_started = true;
+				std::thread([this]()
+				{
+					SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+					writer_loop();
+				}).detach();
+			}
+
+			void writer_loop()
+			{
+				HANDLE hbin = CreateFileW(bin_path.c_str(), GENERIC_WRITE,
+					FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+					OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+				HANDLE hidx = CreateFileW(idx_path.c_str(), GENERIC_WRITE,
+					FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+					OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+				if (hbin == INVALID_HANDLE_VALUE || hidx == INVALID_HANDLE_VALUE)
+				{
+					if (hbin != INVALID_HANDLE_VALUE) CloseHandle(hbin);
+					if (hidx != INVALID_HANDLE_VALUE) CloseHandle(hidx);
+					return;
+				}
+
+				LARGE_INTEGER end_pos{};
+				end_pos.QuadPart = static_cast<LONGLONG>(bin_write_offset);
+				SetFilePointerEx(hbin, end_pos, nullptr, FILE_BEGIN);
+
+				if (!idx_has_header)
+				{
+					LARGE_INTEGER zero{};
+					SetFilePointerEx(hidx, zero, nullptr, FILE_BEGIN);
+					SetEndOfFile(hidx);
+					xpak_idx_header_t hdr{ xpak_cache_magic, xpak_cache_version };
+					DWORD wrote = 0;
+					if (WriteFile(hidx, &hdr, sizeof(hdr), &wrote, nullptr) && wrote == sizeof(hdr))
+					{
+						idx_has_header = true;
+					}
+				}
+				else
+				{
+					LARGE_INTEGER zero{};
+					SetFilePointerEx(hidx, zero, nullptr, FILE_END);
+				}
+
+				while (true)
+				{
+					xpak_write_job_t job;
+					{
+						std::unique_lock qlock(queue_mutex);
+						queue_cv.wait(qlock, [this] { return !write_queue.empty(); });
+						job = std::move(write_queue.front());
+						write_queue.pop_front();
+						queued_bytes -= job.data.size();
+					}
+
+					{
+						std::shared_lock lock(index_lock);
+						if (index.find(job.key) != index.end())
+						{
+							continue;
+						}
+						if (bin_write_offset + job.data.size() > xpak_cache_max_disk_bytes)
+						{
+							continue;
+						}
+					}
+
+					const std::uint64_t data_offset = bin_write_offset;
+					DWORD wrote = 0;
+					if (!WriteFile(hbin, job.data.data(), static_cast<DWORD>(job.data.size()), &wrote, nullptr) ||
+						wrote != job.data.size())
+					{
+						continue;
+					}
+
+					xpak_idx_entry_t entry{
+						job.key.name_hash,
+						job.key.file_offset,
+						data_offset,
+						job.key.read_size,
+						0
+					};
+					if (!WriteFile(hidx, &entry, sizeof(entry), &wrote, nullptr) || wrote != sizeof(entry))
+					{
+						continue;
+					}
+
+					std::unique_lock lock(index_lock);
+					bin_write_offset = data_offset + job.data.size();
+					index[job.key] = data_offset;
+				}
+			}
+
+			void enqueue_write(const xpak_key_t& key, const std::uint8_t* data, const std::uint32_t size)
+			{
+				if (!initialized || !data || size == 0 || size > xpak_cache_max_read)
+				{
+					return;
+				}
+
+				{
+					std::shared_lock lock(index_lock);
+					if (bin_write_offset + size > xpak_cache_max_disk_bytes || index.find(key) != index.end())
+					{
+						return;
+					}
+				}
+
+				ensure_writer_started();
+				{
+					std::lock_guard lock(queue_mutex);
+					if (queued_bytes + size > xpak_cache_max_queue_bytes)
+					{
+						return;
+					}
+					xpak_write_job_t job;
+					job.key = key;
+					job.data.assign(data, data + size);
+					queued_bytes += size;
+					write_queue.push_back(std::move(job));
+				}
+				queue_cv.notify_one();
+			}
+
+			bool read_from_cache(const std::uint64_t data_offset, std::uint8_t* dst, const std::uint32_t size)
+			{
+				struct tls_bin_handle_t
+				{
+					HANDLE h = INVALID_HANDLE_VALUE;
+					~tls_bin_handle_t()
+					{
+						if (h != INVALID_HANDLE_VALUE)
+						{
+							CloseHandle(h);
+						}
+					}
+				};
+
+				thread_local tls_bin_handle_t tls_handle{};
+				if (tls_handle.h == INVALID_HANDLE_VALUE)
+				{
+					tls_handle.h = CreateFileW(bin_path.c_str(), GENERIC_READ,
+						FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+						OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+					if (tls_handle.h == INVALID_HANDLE_VALUE)
+					{
+						return false;
+					}
+				}
+
+				std::uint32_t got_total = 0;
+				while (got_total < size)
+				{
+					OVERLAPPED ov{};
+					const auto off = data_offset + got_total;
+					ov.Offset = static_cast<DWORD>(off);
+					ov.OffsetHigh = static_cast<DWORD>(off >> 32);
+					DWORD got = 0;
+					if (!ReadFile(tls_handle.h, dst + got_total, size - got_total, &got, &ov) || !got)
+					{
+						return false;
+					}
+					got_total += got;
+				}
+
+				return true;
+			}
+		};
+
+		xpak_cache_t& xpak_cache = *new xpak_cache_t();
+
+		bool stream_loader_queue_read_stub(std::uint8_t* loader, const std::uint32_t slot_idx,
+			const std::uint32_t xpak_idx, const std::uint64_t file_offset, const std::uint64_t read_size,
+			std::uint8_t* cb_obj)
+		{
+			if (!is_dvar_enabled(opt_xpak_cache, true) || !loader || !cb_obj ||
+				read_size == 0 || read_size > xpak_cache_max_read)
+			{
+				return stream_loader_queue_read_hook.invoke<bool>(loader, slot_idx, xpak_idx, file_offset, read_size, cb_obj);
+			}
+
+			const auto get_name = reinterpret_cast<xpak_get_name_fn>(addr_xpak_get_name);
+			const char* xpak_name = get_name(xpak_idx);
+			if (!xpak_name || !xpak_name[0] || std::strcmp(xpak_name, "XPAK NOT LOADED") == 0)
+			{
+				return stream_loader_queue_read_hook.invoke<bool>(loader, slot_idx, xpak_idx, file_offset, read_size, cb_obj);
+			}
+
+			auto* slot = *reinterpret_cast<std::uint8_t**>(loader + 0x08) + static_cast<std::size_t>(slot_idx) * 0x40;
+			if (*reinterpret_cast<std::int32_t*>(slot + 0x30) != -1 ||
+				read_size > *reinterpret_cast<std::uint64_t*>(loader + 0x10))
+			{
+				return false;
+			}
+
+			const auto name_hash = fnv1a_update(14695981039346656037ULL, xpak_name, std::strlen(xpak_name));
+			const xpak_key_t key{ name_hash, file_offset, static_cast<std::uint32_t>(read_size) };
+
+			std::uint64_t data_offset = 0;
+			if (xpak_cache.try_lookup(key, data_offset))
+			{
+				*reinterpret_cast<void**>(slot + 0x00) = reinterpret_cast<void*>(addr_stream_loader_dummy_cb);
+				if (auto old_op = *reinterpret_cast<stream_cb_op_fn*>(slot + 0x08))
+				{
+					old_op(slot + 0x10, nullptr, 0);
+				}
+				*reinterpret_cast<void**>(slot + 0x08) = nullptr;
+				if (auto new_op = *reinterpret_cast<stream_cb_op_fn*>(cb_obj + 0x08))
+				{
+					new_op(slot + 0x10, cb_obj + 0x10, 1);
+				}
+				*reinterpret_cast<void**>(slot + 0x00) = *reinterpret_cast<void**>(cb_obj + 0x00);
+				*reinterpret_cast<void**>(slot + 0x08) = *reinterpret_cast<void**>(cb_obj + 0x08);
+				*reinterpret_cast<std::int32_t*>(slot + 0x30) = 0x7FFFFFFE;
+
+				auto* dst_buf = *reinterpret_cast<std::uint8_t**>(slot + 0x38);
+				const auto req_size = static_cast<std::uint32_t>(read_size);
+				xpak_cache.io_pool.enqueue([data_offset, dst_buf, req_size, slot]()
+				{
+					if (dst_buf && xpak_cache.read_from_cache(data_offset, dst_buf, req_size))
+					{
+						stream_loader_read_complete_hook.invoke<void>(0, 8, static_cast<std::uint64_t>(req_size), slot);
+					}
+					else
+					{
+						stream_loader_read_complete_hook.invoke<void>(0, 0, 0ULL, slot);
+					}
+				});
+
+				return true;
+			}
+
+			{
+				std::lock_guard lock(xpak_cache.pending_mutex);
+				xpak_cache.pending_reads[slot] = key;
+			}
+
+			const bool ok = stream_loader_queue_read_hook.invoke<bool>(loader, slot_idx, xpak_idx, file_offset, read_size, cb_obj);
+			if (!ok)
+			{
+				std::lock_guard lock(xpak_cache.pending_mutex);
+				xpak_cache.pending_reads.erase(slot);
+			}
+			return ok;
+		}
+
+		void stream_loader_read_complete_stub(const int req_id, const int status,
+			const std::uint64_t bytes_read, std::uint8_t* slot)
+		{
+			xpak_key_t key{};
+			bool found = false;
+			{
+				std::lock_guard lock(xpak_cache.pending_mutex);
+				const auto it = xpak_cache.pending_reads.find(slot);
+				if (it != xpak_cache.pending_reads.end())
+				{
+					key = it->second;
+					found = true;
+					xpak_cache.pending_reads.erase(it);
+				}
+			}
+
+			if (found && status == 8 && bytes_read == key.read_size)
+			{
+				const auto* dst_buf = *reinterpret_cast<const std::uint8_t* const*>(slot + 0x38);
+				if (dst_buf)
+				{
+					xpak_cache.enqueue_write(key, dst_buf, static_cast<std::uint32_t>(bytes_read));
+				}
+			}
+
+			stream_loader_read_complete_hook.invoke<void>(req_id, status, bytes_read, slot);
 		}
 	}
 
@@ -2849,6 +3376,7 @@ namespace optimization
 
 			decompress_pool.ensure_started();
 			zone_cache.init();
+			xpak_cache.init();
 
 			db_sha256_hook.create(game::DB_SHA256, db_sha256_stub);
 			xpak_verify_pakfile_hook.create(game::XPak_VerifyPakfile, xpak_verify_pakfile_stub);
@@ -2857,7 +3385,11 @@ namespace optimization
 			db_read_data_auth_cmp_hook.create(game::DB_AsyncIWFileLoad_ReadDataAuthCmp, db_read_data_auth_cmp_stub);
 			stream_decompressor_step_hook.create(addr_stream_decompressor_step, stream_decompressor_step_stub);
 			load_archive_data_hook.create(game::Load_ArchiveData, load_archive_data_stub);
+			preload_archive_data_hook.create(addr_preload_archive_data, preload_archive_data_stub);
 			db_read_xfile_hook.create(game::DB_ReadXFile, db_read_xfile_stub);
+			stream_register_dvars_hook.create(addr_stream_register_dvars, stream_register_dvars_stub);
+			stream_loader_queue_read_hook.create(addr_stream_loader_queue_read, stream_loader_queue_read_stub);
+			stream_loader_read_complete_hook.create(addr_stream_loader_read_complete, stream_loader_read_complete_stub);
 		}
 
 		void post_unpack() override
@@ -2871,6 +3403,8 @@ namespace optimization
 			utils::hook::copy(addr_aftermath_init_2, ret_false, sizeof(ret_false));
 
 			bd_nat_discovery_cfg_ctor_hook.create(addr_bd_nat_discovery_cfg_ctor, bd_nat_discovery_cfg_ctor_stub);
+			check_first_snapshot_min_delay_hook.create(addr_check_first_snapshot_min_delay, check_first_snapshot_min_delay_stub);
+			stream_load_sync_is_complete_hook.create(addr_stream_load_sync_is_complete, stream_load_sync_is_complete_stub);
 			cmd_exec_from_fastfile_hook.create(game::Cmd_Exec_ExecuteFromFastfile, cmd_exec_from_fastfile_stub);
 			alwaysloaded_update_hook.create(game::Stream_AlwaysLoaded_Update, alwaysloaded_update_stub);
 			alwaysloaded_timed_out_hook.create(game::Stream_AlwaysLoaded_TimedOut, alwaysloaded_timed_out_stub);
@@ -2899,6 +3433,10 @@ namespace optimization
 					"Cache post-patch fastfile streams with parallel LZ4 decompression");
 				opt_fast_net_init = game::Dvar_RegisterBool("opt_fastNetInit", true, game::DVAR_FLAG_SAVED,
 					"Reduce local NAT discovery timeout for faster startup");
+				opt_fast_map_load = game::Dvar_RegisterBool("opt_fastMapLoad", true, game::DVAR_FLAG_SAVED,
+					"Skip artificial minimum loading screen delay and stream sync floor");
+				opt_xpak_cache = game::Dvar_RegisterBool("opt_xpakCache", true, game::DVAR_FLAG_SAVED,
+					"Cache StreamLoader XPAK reads in local appdata for faster alwaysloaded streaming");
 			}, scheduler::pipeline::renderer);
 		}
 	};
