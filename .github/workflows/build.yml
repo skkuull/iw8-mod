@@ -1,0 +1,79 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - develop
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Release
+    runs-on: windows-2022
+    steps:
+      - name: Check out files
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          # full history and tags, the version string comes from git describe
+          fetch-depth: 0
+
+      - name: Add msbuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Generate project files
+        run: tools\premake5 vs2022 --ci-build
+
+      - name: Build
+        run: msbuild build\iw8-mod.sln /m /v:minimal /p:Configuration=Release /p:Platform=x64 /p:PreferredToolArchitecture=x64
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: iw8-mod
+          path: build/bin/x64/Release/iw8-mod.exe
+          if-no-files-found: error
+
+      - name: Upload debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: iw8-mod-pdb
+          path: build/bin/x64/Release/iw8-mod.pdb
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download binary
+        uses: actions/download-artifact@v4
+        with:
+          name: iw8-mod
+          path: release
+
+      - name: Download debug symbols
+        uses: actions/download-artifact@v4
+        with:
+          name: iw8-mod-pdb
+          path: release
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/iw8-mod.exe
+            release/iw8-mod.pdb
+          generate_release_notes: true
