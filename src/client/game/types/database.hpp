@@ -9783,19 +9783,32 @@ namespace database
 		char* bytecode;
 	};
 
-	struct StringTableCell
-	{
-		const char* string;
-		int hash;
-	};
-
 	struct StringTable
 	{
 		const char* name;
 		int columnCount;
 		int rowCount;
-		StringTableCell* values;
+		int uniqueCellCount;
+		unsigned short* cellIndices;
+		unsigned int* hashes;
+		const char** strings;
 	};
+	static_assert(sizeof(StringTable) == 0x30);
+
+	struct mapInfo
+	{
+		char mapName[32];
+		char mapLoadName[16];
+		char mapDescription[32];
+		char mapImage[32];
+		char mapVoteImage[32];
+		char unknown90[32];
+		char mapDefaultGameType[32];
+		char mapSupportedGameTypes[1024];
+		int isAliensMap;
+		int mapPackIndex;
+	};
+	static_assert(sizeof(mapInfo) == 0x4D8);
 
 	enum LbColType
 	{

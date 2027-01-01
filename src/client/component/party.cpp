@@ -23,6 +23,7 @@ namespace party
 	namespace
 	{
 		connection_state server_connection_state{};
+		std::atomic_bool start_pending{};
 
 		std::string get_dvar_string(const char* name)
 		{
@@ -74,22 +75,15 @@ namespace party
 			return true;
 		}
 
-		// The host's game session (address and Demonware security id/key) that clients join through
 		const game::XSESSION_INFO* get_host_session_info()
 		{
-			auto* party = game::SV_MainMP_GetServerLobby();
-			if (!party)
+			const auto* party = game::SV_MainMP_GetServerLobby();
+			if (!party || !game::Session_IsValid(party->session))
 			{
 				return nullptr;
 			}
 
-			const auto* session = *static_cast<uint8_t**>(party); // PartyData::session
-			if (!game::Session_IsValid(session))
-			{
-				return nullptr;
-			}
-
-			return reinterpret_cast<const game::XSESSION_INFO*>(session + 4); // SessionData::sessionInfo
+			return &party->session->dyn.sessionInfo;
 		}
 
 		int get_client_count()
@@ -124,9 +118,7 @@ namespace party
 			game::Dvar_SetInt(game::Dvar_FindVar("party_maxplayers"), max_clients);
 			game::Dvar_SetBool(game::Dvar_FindVar("xblive_privatematch"), true);
 
-			// Host a private party with the local player in it, so the server and the
-			// match scripts know the host (Party_StopParty, Party_Awake, PartyHost_StartParty)
-			utils::hook::invoke<void>(0x1415E4910); // CL_MainMP_StartPrivateMatchHost_f
+			game::CL_MainMP_StartPrivateMatchHost_f();
 
 			command::execute("uploadstats", true);
 		}
@@ -143,7 +135,7 @@ namespace party
 
 			if (game::Com_FrontEnd_IsInFrontEnd())
 			{
-				utils::hook::invoke<void>(0x1410C74E0); // Com_FrontEndScene_ShutdownAndDisable
+				game::Com_FrontEndScene_ShutdownAndDisable();
 			}
 
 			game::SV_CmdsMP_StartMapForParty(
@@ -155,6 +147,54 @@ namespace party
 				hardcore->current.enabled,
 				false,
 				false);
+		}
+
+		bool can_start_party()
+		{
+			const auto* party = game::Lobby_GetPartyData();
+			return party->party_systemActive && party->inParty && party->areWeHost && !game::Com_GameStart_IsActive();
+		}
+
+		bool is_start_requested()
+		{
+			const auto* party = game::Lobby_GetPartyData();
+			return start_pending || (party->party_systemActive && party->inParty && party->gameStartRequested);
+		}
+
+		void request_party_start(const std::string& mapname)
+		{
+			start_pending = true;
+
+			scheduler::schedule([mapname, tries = 0]() mutable
+			{
+				if (can_start_party())
+				{
+					start_pending = false;
+					game::PartyHost_RequestStartMatch(game::Lobby_GetPartyData(), true);
+					return scheduler::cond_end;
+				}
+
+				if (++tries < 100)
+				{
+					return scheduler::cond_continue;
+				}
+
+				start_pending = false;
+				console::error("Could not start map \"%s\", the lobby is not ready.\n", mapname.data());
+				return scheduler::cond_end;
+			}, scheduler::pipeline::main, 100ms);
+		}
+
+		void accept_clients_outside_party_session()
+		{
+			utils::hook::jump(0x14136F013, 0x14136F0EA);
+		}
+
+		utils::hook::detour party_host_start_match_hook;
+		void party_host_start_match_stub(game::PartyData* party, void* client)
+		{
+			update_usermap(get_dvar_string("ui_mapname"));
+			party_host_start_match_hook.invoke<void>(party, client);
 		}
 
 		std::string clean_name(const char* name)
@@ -208,7 +248,6 @@ namespace party
 
 			update_usermap(mapname);
 
-			// the game keeps using the session while it connects
 			static game::XSESSION_INFO session_info{};
 			session_info = session;
 
@@ -251,8 +290,13 @@ namespace party
 			return;
 		}
 
-		// Starting a map while the menu scene is still loading crashes in SV_CmdsMP_StartMapForParty
-		if (game::Com_FrontEnd_IsInFrontEnd() && *reinterpret_cast<int*>(0x14C4EBEB0) < 8) // front end scene state
+		if (is_start_requested() || game::Com_GameStart_IsActive())
+		{
+			console::error("A map is already loading.\n");
+			return;
+		}
+
+		if (game::Com_FrontEnd_IsInFrontEnd() && !game::Com_FrontEndScene_IsLoaded())
 		{
 			console::error("The menu is still loading, try again in a moment.\n");
 			return;
@@ -272,7 +316,6 @@ namespace party
 			return;
 		}
 
-		// The menu runs its own local server, so check for the menu rather than SV_Loaded
 		if (game::Com_FrontEnd_IsInFrontEnd())
 		{
 			perform_game_initialization(game::Dvar_FindVar("party_maxplayers")->current.integer);
@@ -290,17 +333,28 @@ namespace party
 
 		if (game::SV_Loaded() && !game::Com_FrontEnd_IsInFrontEnd())
 		{
-			// Bring everyone back to the lobby, then start the new map
-			utils::hook::invoke<void>(0x14137D720); // SV_MainMP_MatchEnd
+			game::SV_MainMP_MatchEnd();
 
-			scheduler::once([mapname]()
+			if (game::environment::is_dedi())
 			{
-				start_map_for_party(mapname);
-			}, scheduler::pipeline::main);
+				scheduler::once([mapname]()
+				{
+					start_map_for_party(mapname);
+				}, scheduler::pipeline::main);
+				return;
+			}
+
+			request_party_start(mapname);
 			return;
 		}
 
-		start_map_for_party(mapname);
+		if (game::environment::is_dedi())
+		{
+			start_map_for_party(mapname);
+			return;
+		}
+
+		request_party_start(mapname);
 	}
 
 	int get_client_num_by_name(const std::string& name)
@@ -322,9 +376,9 @@ namespace party
 	public:
 		void post_unpack() override
 		{
-			// SV_DirectConnect: accept clients that are not members of the party session
-			// (ignore unregistered connection), so a map started from the console can be joined
-			utils::hook::jump(0x14136F013, 0x14136F0EA);
+			accept_clients_outside_party_session();
+
+			party_host_start_match_hook.create(game::PartyHost_StartMatch, party_host_start_match_stub);
 
 			command::add("map", [](const command::params& args)
 			{
@@ -578,7 +632,6 @@ namespace party
 
 				console::info("Joining %s on %s (%s)\n", network::net_adr_to_string(target), mapname.data(), gametype.data());
 
-				// not from inside the packet handler
 				scheduler::once([=]()
 				{
 					connect_to_party(session, mapname, gametype, sv_maxclients, private_match);

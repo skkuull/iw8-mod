@@ -6,6 +6,7 @@
 #include "filesystem.hpp"
 #include "game/game.hpp"
 #include "game/dvars.hpp"
+#include "loadscreen.hpp"
 #include "localized_strings.hpp"
 #include "loader/component_loader.hpp"
 
@@ -189,6 +190,11 @@ namespace fastfiles
 		utils::hook::detour db_pending_zones_queue_zone_set_hook;
 		void db_pending_zones_queue_zone_set_stub(const char* parent_name, const unsigned int zone_flags, const bool is_base_map, bool load_server_zone, const int failure_mode, const unsigned int priority)
 		{
+			if (loadscreen::is_preloaded(parent_name))
+			{
+				return;
+			}
+
 			console::info("Loading zone %s\n", parent_name);
 			db_pending_zones_queue_zone_set_hook.invoke<void>(parent_name, zone_flags, is_base_map, load_server_zone, failure_mode, priority);
 
@@ -204,6 +210,11 @@ namespace fastfiles
 			if (parent_name == "code_post_gfx"s)
 			{
 				add_zone("iw8mod_code_post_gfx");
+
+				for (const auto& zone : loadscreen::get_preload_zones())
+				{
+					add_zone(zone.data());
+				}
 			}
 			else if (parent_name == "global_mp"s || parent_name == "global_alt_mp"s)
 			{
@@ -238,6 +249,11 @@ namespace fastfiles
 		game::XAssetHeader db_add_xasset_stub(const game::XAssetType type, game::XAssetHeader* header_ptr)
 		{
 			const auto header = *header_ptr;
+
+			if (type == game::ASSET_TYPE_STRINGTABLE)
+			{
+				loadscreen::add_map_table(get_current_fastfile(), header.stringTable);
+			}
 
 			pending_asset_type = type;
 			const auto result = db_add_xasset_hook.invoke<game::XAssetHeader>(type, header_ptr);
@@ -274,6 +290,11 @@ namespace fastfiles
 		game::XAssetHeader db_find_xasset_header_stub(game::XAssetType type, const char* name, const int allow_create_default)
 		{
 			auto result = db_find_xasset_header_hook.invoke<game::XAssetHeader>(type, name, allow_create_default);
+			if (type == game::ASSET_TYPE_STRINGTABLE && result.data && loadscreen::is_map_table(name))
+			{
+				result.stringTable = loadscreen::get_map_table(result.stringTable);
+			}
+
 			if (!result.data && type != game::ASSET_TYPE_LOCALIZE_ENTRY)
 			{
 				console::error("Error: Could not find %s \"%s\"\n", game::g_assetNames[static_cast<unsigned int>(type)], name);
@@ -345,6 +366,22 @@ namespace fastfiles
 	bool is_stock_map(const std::string& name)
 	{
 		return fastfiles::exists(name, true);
+	}
+
+	std::vector<std::string> get_usermaps()
+	{
+		std::vector<std::string> usermaps{};
+		std::error_code ec{};
+		for (const auto& entry : std::filesystem::directory_iterator("usermaps", ec))
+		{
+			const auto name = entry.path().filename().string();
+			if (entry.is_directory(ec) && usermap_exists(name))
+			{
+				usermaps.emplace_back(name);
+			}
+		}
+
+		return usermaps;
 	}
 
 	std::string get_load_state()

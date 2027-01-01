@@ -74,6 +74,7 @@ namespace game
 	WEAK symbol<void(uintptr_t ps, uintptr_t weapon, const bool isAlternative, int hadWeapon)> G_Items_InitializeAmmo{ 0x141218A50 };
 	WEAK symbol<int(uintptr_t ps, uintptr_t scrContext, uintptr_t weapon, int dualWield, int startInAltMode, int usedBefore)> G_Weapon_GivePlayerWeapon{ 0x14127C8B0 };
 	// UI_*
+	WEAK symbol<void()> UI_UpdateArenas{ 0x1410C7E70 };
 	WEAK symbol<void(int localClientNum, bool skipStartCountdown)> UI_StartServer{ 0x141B9EB70 };
 	WEAK symbol<GfxFont* (const ScreenPlacement* scrPlace, int fontEnum, float scale)> UI_GetFontHandle{ 0x141BA0CB0 };
 	WEAK symbol<void(unsigned int localClientNum, const char** args, const char* actualScript, float a4)> UI_RunMenuScript{ 0x141B9E5A0 };
@@ -153,6 +154,7 @@ namespace game
 	WEAK symbol<uintptr_t(const char* qPath, const char** buffer)> FS_ReadFile{ 0x1413DA530 };
 
 	// SEH_*
+	WEAK symbol<const char* (const char* reference)> SEH_StringEd_GetString{ 0x1413CC2A0 };
 	WEAK symbol<char* ()> SEH_GetCurrentLanguageName{ 0x1413CB520 };
 	WEAK symbol<char* (int code)> SEH_GetLanguageName{ 0x1413CB630 };
 	WEAK symbol<const char* ()> SEH_GetCurrentLanguageCode{ 0x1413CB490 };
@@ -239,14 +241,20 @@ namespace game
 	WEAK symbol<bool(void* self, Sys_Folder folder, const char* base_filename)> TactVFS_FileExists{ 0x140D8A850 };
 	WEAK symbol<const char* (const char* val, const char* key)> Info_ValueForKey{ 0x1413F2A10 };
 	WEAK symbol<float()> BG_GetGravity{ 0x140CF19F0 };
-	WEAK symbol<void*()> Lobby_GetPartyData{ 0x141187EE0 };
-	WEAK symbol<void*()> SV_MainMP_GetServerLobby{ 0x14137D670 };
-	WEAK symbol<bool(const void* session)> Session_IsValid{ 0x141392010 };
+	WEAK symbol<PartyData*()> Lobby_GetPartyData{ 0x141187EE0 };
+	WEAK symbol<PartyData*()> SV_MainMP_GetServerLobby{ 0x14137D670 };
+	WEAK symbol<void()> SV_MainMP_MatchEnd{ 0x14137D720 };
+	WEAK symbol<bool(const SessionData* session)> Session_IsValid{ 0x141392010 };
 	WEAK symbol<void(int localClientNum, XSESSION_INFO* session, const char* mapname, const char* gametype)> CL_MainMP_ConnectAndPreloadMap{ 0x1415E7290 };
 	WEAK symbol<void()> Cbuf_AddServerText_f{ 0x141295ED0 };
 	WEAK symbol<int(const char* gametype)> get_max_agents{ 0x1413359F0 };
 	WEAK symbol<const char* ()> get_documents_folder{ 0x1413F5300 };
-	WEAK symbol<void(uintptr_t partyData, bool skipStartCountdown)> PartyHost_RequestStartMatch{ 0x14119CFA0 };
+	WEAK symbol<void(PartyData* party, bool skipStartCountdown)> PartyHost_RequestStartMatch{ 0x14119CFA0 };
+	WEAK symbol<void(PartyData* party, void* client)> PartyHost_StartMatch{ 0x14119E3D0 };
+	WEAK symbol<void()> CL_MainMP_StartPrivateMatchHost_f{ 0x1415E4910 };
+	WEAK symbol<void()> Com_FrontEndScene_ShutdownAndDisable{ 0x1410C74E0 };
+	WEAK symbol<bool()> Com_GameStart_IsActive{ 0x1410C9060 };
+	WEAK symbol<const char* (const char* name, char* buffer, int size)> DB_ReadRawFile{ 0x1412C2AE0 };
 	WEAK symbol<void(short* ent)> GScr_AddEntity{ 0x1412578A0 };
 	WEAK symbol<scrContext_t* ()> ScriptContext_Server{ 0x1412E0E70 };
 	WEAK symbol<void(scrContext_t* scrContext, const char* value)> Scr_AddString{ 0x141322D90 };
@@ -260,6 +268,9 @@ namespace game
 	/***************************************************************
 	 * Variables
 	 **************************************************************/
+
+	WEAK symbol<int> ui_num_maps{ 0x14C4FD8B4 };
+	WEAK symbol<mapInfo> ui_map_infos{ 0x14C4FD8B8 };
 
 	WEAK symbol<CmdArgs> sv_cmd_args{ 0x14D211CA0 };
 	WEAK symbol<CmdArgs> cmd_args{ 0x14D20CBD0 };

@@ -206,6 +206,84 @@ namespace game
 
 	static_assert(sizeof(XSESSION_INFO) == 0x6C);
 
+	struct SessionDynamicData
+	{
+		XSESSION_INFO sessionInfo;
+	};
+
+	struct SessionData
+	{
+		int controllerIndex;
+		SessionDynamicData dyn;
+	};
+
+	assert_offsetof(SessionData, dyn, 0x4);
+
+	enum PartyType : __int32
+	{
+		GAME_LOBBY_ID = 0x0,
+		PRIVATE_PARTY_ID = 0x1,
+		ANY_PARTY_ID = 0x2,
+	};
+
+	enum VoteType : __int32
+	{
+		PARTY_VOTE_NO_VOTE = 0x0,
+		PARTY_VOTE_NEXT_MAP = 0x1,
+		PARTY_VOTE_ALTERNATE_MAP = 0x2,
+		PARTY_VOTE_RANDOM_MAP = 0x3,
+	};
+
+	struct PartyData
+	{
+		SessionData* session;
+		char __pad0[0x4BF04];
+		PartyType partyId;
+		const char* partyName;
+		int connectivityBits;
+		int connectivityUpdateTime;
+		int mapPackFlags;
+		int lastPartyStateTime;
+		int gameStartTime;
+		int interEndTime;
+		int inactiveKeepaliveTime;
+		int maxGameSlots;
+		int partyMembersBits;
+		unsigned __int64 lobbySteamID;
+		int areWeHost;
+		int inParty;
+		int party_systemActive;
+		int stopAfterRound;
+		bool disableGo;
+		bool m_disbandAfterRound;
+		bool m_gameStartSkipCountdown;
+		unsigned __int64 m_lobbyId;
+		int backingOut;
+		VoteType vote;
+		int uploadSentTime;
+		int lastMemberInfoTime;
+		int hostTimeouts;
+		unsigned int backedOutMemberBits[8];
+		int hostPresenceIndex;
+		unsigned int lobbyFlags;
+		int gameFlags;
+		bool joiningAGameInProgress;
+		bool gameStartRequested;
+	};
+
+	assert_offsetof(PartyData, partyId, 0x4BF0C);
+	assert_offsetof(PartyData, partyName, 0x4BF10);
+	assert_offsetof(PartyData, gameStartTime, 0x4BF28);
+	assert_offsetof(PartyData, areWeHost, 0x4BF48);
+	assert_offsetof(PartyData, inParty, 0x4BF4C);
+	assert_offsetof(PartyData, party_systemActive, 0x4BF50);
+	assert_offsetof(PartyData, m_gameStartSkipCountdown, 0x4BF5A);
+	assert_offsetof(PartyData, m_lobbyId, 0x4BF60);
+	assert_offsetof(PartyData, lastMemberInfoTime, 0x4BF74);
+	assert_offsetof(PartyData, backedOutMemberBits, 0x4BF7C);
+	assert_offsetof(PartyData, lobbyFlags, 0x4BFA0);
+	assert_offsetof(PartyData, gameStartRequested, 0x4BFA9);
+
 	enum PartyHostType : __int32
 	{
 		PARTY_HOST_CLIENT = 0x0,

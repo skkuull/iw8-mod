@@ -11,4 +11,5 @@ namespace fastfiles
 	std::optional<std::string> get_current_usermap();
 	bool usermap_exists(const std::string& name);
 	bool is_stock_map(const std::string& name);
+	std::vector<std::string> get_usermaps();
 }

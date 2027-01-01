@@ -78,6 +78,7 @@
 #include <functional>
 #include <sstream>
 #include <optional>
+#include <deque>
 #include <unordered_set>
 #include <variant>
 #include <cassert>

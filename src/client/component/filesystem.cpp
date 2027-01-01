@@ -70,7 +70,7 @@ namespace filesystem
 
 		void fs_build_os_path_stub(const char* base, const char* game, const char* qpath, char* ospath)
 		{
-			if (!_stricmp(game, "players"))
+			if (!_stricmp(game, "players") && !std::string_view{ base }.ends_with("/" + get_players_folder()))
 			{
 				const auto path = get_players_folder() + "/" + game;
 				fs_build_os_path_hook.invoke<void>(base, path.data(), qpath, ospath);

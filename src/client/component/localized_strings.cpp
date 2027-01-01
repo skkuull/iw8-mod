@@ -52,7 +52,7 @@ namespace localized_strings
 		void post_unpack() override
 		{
 			// Change some localized strings
-			seh_string_ed_get_string_hook.create(0x1413CC2A0, &seh_string_ed_get_string);
+			seh_string_ed_get_string_hook.create(game::SEH_StringEd_GetString, &seh_string_ed_get_string);
 		}
 	};
 }

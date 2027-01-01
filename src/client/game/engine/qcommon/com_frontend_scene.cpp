@@ -18,4 +18,9 @@ namespace engine::qcommon::com_frontend_scene
     {
         return *s_frontEndScene_state >= 5;
     }
+
+    bool Com_FrontEndScene_IsLoaded()
+    {
+        return *s_frontEndScene_state >= 8;
+    }
 }
