@@ -3,8 +3,8 @@
 
 namespace demonware
 {
-	// Service 10. Serves the publisher files embedded as resources (manifest, pack patch,
-	// playlist) and stores per-user files under the local players directory.
+	// Service 10. Serves the publisher files embedded as resources (the playlist)
+	// and stores per-user files under the local players directory.
 	class bdStorage final : public service
 	{
 	public:

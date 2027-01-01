@@ -548,6 +548,10 @@ namespace demonware
 			// bdAuthPC::processPlatformData validates an extended auth field we do not supply
 			utils::hook::set(0x14216CB90, 0xC301B0); // mov al, 1; ret
 
+			// Skip the content patch check, so a first launch doesn't download a patch and ask for a restart
+			utils::hook::set(0x1410527B0, 0xC301B0); // Online_PatchStreamer::DoWeHaveManifest: mov al, 1; ret
+			utils::hook::set(0x141053520, 0xC301B0); // Online_PatchStreamer::GetPatchingStatus: 1 (all files acquired, no restart)
+
 			utils::hook::copy_string(0x14269C6B0, "http://%s:%d/auth/");
 			utils::hook::copy_string(0x1426A8E08, "http://uno.demonware.net");
 			utils::hook::copy_string(0x1426A9DF8, "http://uno.demonware.net/v1.0");

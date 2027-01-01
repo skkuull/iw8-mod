@@ -95,10 +95,7 @@ ID_ICON               ICON   "resources/icon.ico"
 IMAGE_SPLASH          BITMAP "resources/splash.bmp"
 IMAGE_LOGO            BITMAP "resources/logo.bmp"
 
-DW_MANIFEST           RCDATA "resources/dw/1_manifest_patch_pc_8.19.txt"
-DW_PACKPATCHBIN       RCDATA "resources/dw/1907_pack_patch_pc_8.19.bin"
 DW_PLAYLIST           RCDATA "resources/dw/unified_large_playlist_tu19.aggr"
-//DW_PLAYLISTS_INFO     RCDATA "resources/dw/playlists.info"
 
 
 #ifdef _DEBUG
