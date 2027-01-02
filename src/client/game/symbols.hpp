@@ -440,6 +440,7 @@ namespace game
 		WEAK symbol<void(hks::lua_State* L, int idx)> lua_remove{ 0x0 };
 		WEAK symbol<bool(hks::lua_State* L, int idx)> lua_toboolean{ 0x0 };
 		WEAK symbol<std::int64_t(uintptr_t L, int idx)> lua_tointeger32{ 0x1419B78C0 };
+		WEAK symbol<std::int64_t(uintptr_t L, int idx)> lua_tointeger{ 0x1420848F0 };
 		WEAK symbol<const char* (uintptr_t L, int idx, std::size_t* len)> lua_tolstring{ 0x142084950 };
 		WEAK symbol<float(hks::lua_State* L, int idx)> lua_tonumber32{ 0x0 };
 		WEAK symbol<void(hks::lua_State* L, const char* libname, const hks::luaL_Reg* l, std::uint32_t nup)> luaL_openlib{ 0x0 };

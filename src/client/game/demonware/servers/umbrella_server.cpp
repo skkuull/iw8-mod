@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "umbrella_server.hpp"
 #include "../account.hpp"
+#include "component/battlenet.hpp"
 #include "component/console.hpp"
 #include <utils/cryptography.hpp>
 
@@ -39,14 +40,15 @@ namespace demonware
 			rapidjson::Value account(rapidjson::kObjectType);
 			account.AddMember("accountID", rapidjson::Value(id.data(), static_cast<rapidjson::SizeType>(id.size()), allocator), allocator);
 			account.AddMember("accountType", "bnet", allocator);
-			account.AddMember("username", rapidjson::Value(get_username().data(), static_cast<rapidjson::SizeType>(get_username().size()), allocator), allocator);
+			const auto username = battlenet::get_username();
+			account.AddMember("username", rapidjson::Value(username.data(), static_cast<rapidjson::SizeType>(username.size()), allocator), allocator);
 			parent.PushBack(account, allocator);
 		};
 
 		add_string("umbrellaID", id);
 		add_string("userID", id);
 		add_string("accountType", "bnet");
-		add_string("username", get_username());
+		add_string("username", battlenet::get_username());
 		doc.AddMember("expires", now + 0xE10, allocator);
 		doc.AddMember("refreshTokenExpires", now + 0x15180, allocator);
 		add_string("refreshToken", token());

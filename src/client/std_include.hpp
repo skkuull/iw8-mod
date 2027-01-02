@@ -1,6 +1,6 @@
 #pragma once
 
-#define DW_DEBUG
+//#define DW_DEBUG // always enable demonware debugging, otherwise launch with -demonware
 
 #define PROTOCOL 2
 

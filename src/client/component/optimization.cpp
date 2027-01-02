@@ -1592,11 +1592,6 @@ namespace optimization
 			dvars::override::register_bool("dlog_enabled", false, game::DVAR_FLAG_NONE);
 			dvars::override::register_bool("online_analytics_streamer_enabled", false, game::DVAR_FLAG_NONE);
 			dvars::override::register_float("fileStream_mbPerSec", 10000.0f, 0.0f, 10000.0f, game::DVAR_FLAG_NONE);
-
-			if (is_dvar_enabled(opt_disable_frontend_scene, true))
-			{
-				dvars::override::register_bool("frontEndSceneEnabled", false, game::DVAR_FLAG_NONE);
-			}
 		}
 
 		bool is_casc_data_path(const wchar_t* name)
@@ -3280,8 +3275,17 @@ namespace optimization
 					"Verify SHA-256 and RSA signature of xpak files while mounting");
 				opt_profile_loads = game::Dvar_RegisterBool("opt_profileLoads", true, game::DVAR_FLAG_SAVED,
 					"Log boot milestones and per-zone load timings");
-				opt_disable_frontend_scene = game::Dvar_RegisterBool("opt_disableFrontendScene", true, game::DVAR_FLAG_SAVED,
-					"Disable the 3D frontend scene for faster startup");
+				opt_disable_frontend_scene = game::Dvar_RegisterBool("opt_disableFrontendScene", false, game::DVAR_FLAG_SAVED,
+					"Disable the 3D frontend scene (the virtual lobby) for faster startup");
+
+				// applied once the saved value is known, before the frontend scene starts loading
+				if (opt_disable_frontend_scene->current.enabled)
+				{
+					if (auto* frontend_scene = game::Dvar_FindVar("frontEndSceneEnabled"))
+					{
+						game::Dvar_SetBool(frontend_scene, false);
+					}
+				}
 				opt_parallel_decompress = game::Dvar_RegisterBool("opt_parallelDecompress", true, game::DVAR_FLAG_SAVED,
 					"Decompress fastfile IWC blocks in parallel across CPU cores");
 				opt_parallel_stream_decompress = game::Dvar_RegisterBool("opt_parallelStreamDecompress", true, game::DVAR_FLAG_SAVED,

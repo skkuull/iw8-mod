@@ -9,6 +9,7 @@
 
 #include <version.hpp>
 #include <utils/hook.hpp>
+#include <utils/flags.hpp>
 #include <utils/thread.hpp>
 #include <utils/concurrency.hpp>
 
@@ -44,7 +45,6 @@ namespace console
 
 		void protect_streams_from_other_modules()
 		{
-			share_duplicated_handle(STD_INPUT_HANDLE, stdin);
 			share_duplicated_handle(STD_OUTPUT_HANDLE, stdout);
 			share_duplicated_handle(STD_ERROR_HANDLE, stderr);
 		}
@@ -234,6 +234,16 @@ namespace console
 	{
 		commands();
 		return 0;
+	}
+
+	bool demonware_debug()
+	{
+#ifdef DW_DEBUG
+		return true;
+#else
+		static const auto enabled = utils::flags::has_flag("demonware");
+		return enabled;
+#endif
 	}
 
 	void init()
