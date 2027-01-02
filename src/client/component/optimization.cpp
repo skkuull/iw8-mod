@@ -11,6 +11,7 @@
 
 #include "console.hpp"
 #include "dvars.hpp"
+#include "party.hpp"
 #include "scheduler.hpp"
 #include "game/game.hpp"
 
@@ -31,13 +32,19 @@
 #include <memory>
 #include <shared_mutex>
 #include <string>
+#include <timeapi.h>
 #include <unordered_map>
 #include <vector>
 
 #pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "winmm.lib")
 
 #ifndef BCRYPT_HASH_REUSABLE_FLAG
 #define BCRYPT_HASH_REUSABLE_FLAG 0x00000020
+#endif
+
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
 #endif
 
 namespace optimization
@@ -116,6 +123,12 @@ namespace optimization
 		utils::hook::detour stream_register_dvars_hook;
 		utils::hook::detour stream_loader_queue_read_hook;
 		utils::hook::detour stream_loader_read_complete_hook;
+		utils::hook::detour com_sleep_to_frame_end_hook;
+
+		HANDLE dedi_wait_timer = nullptr;
+		opt_clock::time_point dedi_last_frame_end{};
+		bool dedi_frame_clock_ready = false;
+		bool dedi_timer_period_relaxed = false;
 
 		std::atomic<std::uint64_t> alwaysloaded_last_update{ 0 };
 		std::atomic<std::uint64_t> alwaysloaded_last_check{ 0 };
@@ -153,16 +166,24 @@ namespace optimization
 				return ptr;
 			}
 
-			~oodle_scratch_t()
+			void release()
 			{
 				if (ptr)
 				{
 					_aligned_free(ptr);
+					ptr = nullptr;
+					size = 0;
 				}
+			}
+
+			~oodle_scratch_t()
+			{
+				release();
 			}
 		};
 
 		thread_local oodle_scratch_t tls_oodle_scratch;
+		thread_local std::vector<std::uint8_t> tls_comp_stage;
 
 		inline bool is_dvar_disabled(const game::dvar_t* dvar)
 		{
@@ -1247,10 +1268,9 @@ namespace optimization
 				return;
 			}
 
-			static thread_local std::vector<std::uint8_t> comp_stage;
-			if (comp_stage.size() < iwc_comp_stage_size)
+			if (tls_comp_stage.size() < iwc_comp_stage_size)
 			{
-				comp_stage.resize(iwc_comp_stage_size);
+				tls_comp_stage.resize(iwc_comp_stage_size);
 			}
 
 			auto* out_cursor = out;
@@ -1288,7 +1308,7 @@ namespace optimization
 						break;
 					}
 
-					if (!pull_verified_stream_bytes(loader, comp_stage.data() + stage_off, padded))
+					if (!pull_verified_stream_bytes(loader, tls_comp_stage.data() + stage_off, padded))
 					{
 						pull_ok = false;
 						break;
@@ -1314,7 +1334,7 @@ namespace optimization
 				const auto oodle_fn = *game::OodleLZ_Decompress_ptr.get();
 				std::atomic<bool> failed{ false };
 
-				const auto* stage = comp_stage.data();
+				const auto* stage = tls_comp_stage.data();
 				decompress_pool.parallel_for(batch_count, [&](const std::size_t idx)
 				{
 					const auto& b = batch[idx];
@@ -1536,12 +1556,22 @@ namespace optimization
 
 		void alwaysloaded_update_stub()
 		{
+			if (game::environment::is_dedi())
+			{
+				return;
+			}
+
 			alwaysloaded_last_update.store(GetTickCount64(), std::memory_order_release);
 			alwaysloaded_update_hook.invoke<void>();
 		}
 
 		bool alwaysloaded_timed_out_stub()
 		{
+			if (game::environment::is_dedi())
+			{
+				return true;
+			}
+
 			const auto now = GetTickCount64();
 			const auto prev_check = alwaysloaded_last_check.exchange(now, std::memory_order_acq_rel);
 			if (now - prev_check > 100)
@@ -1574,6 +1604,210 @@ namespace optimization
 			}
 
 			return true;
+		}
+
+		void init_dedi_wait_timer()
+		{
+			if (dedi_wait_timer)
+			{
+				return;
+			}
+
+			dedi_wait_timer = CreateWaitableTimerExW(nullptr, nullptr,
+				CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+			if (!dedi_wait_timer)
+			{
+				dedi_wait_timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+			}
+		}
+
+		void set_dedi_timer_period_relaxed(const bool relaxed)
+		{
+			if (relaxed == dedi_timer_period_relaxed)
+			{
+				return;
+			}
+
+			if (relaxed)
+			{
+				timeEndPeriod(1);
+			}
+			else
+			{
+				timeBeginPeriod(1);
+			}
+
+			dedi_timer_period_relaxed = relaxed;
+		}
+
+		void destroy_dedi_wait_timer()
+		{
+			set_dedi_timer_period_relaxed(false);
+			if (dedi_wait_timer)
+			{
+				CloseHandle(dedi_wait_timer);
+				dedi_wait_timer = nullptr;
+			}
+		}
+
+		std::chrono::microseconds get_dedi_frame_interval()
+		{
+			if (!party::is_server_running())
+			{
+				set_dedi_timer_period_relaxed(false);
+				return std::chrono::milliseconds(1);
+			}
+
+			if (party::get_client_count() <= 0)
+			{
+				return std::chrono::milliseconds(50);
+			}
+
+			set_dedi_timer_period_relaxed(false);
+
+			static const auto* frame_duration = game::Dvar_FindVar("ui_dediServerFrameDuration");
+			const auto ms = frame_duration ? std::clamp(frame_duration->current.integer, 1, 50) : 16;
+			return std::chrono::milliseconds(ms);
+		}
+
+		void com_sleep_to_frame_end_stub()
+		{
+			*reinterpret_cast<int*>(0x150C426DC) = 0;
+
+			init_dedi_wait_timer();
+
+			const auto target = get_dedi_frame_interval();
+			const auto now = opt_clock::now();
+
+			if (!dedi_frame_clock_ready)
+			{
+				dedi_frame_clock_ready = true;
+				dedi_last_frame_end = now;
+				return;
+			}
+
+			const auto elapsed = now - dedi_last_frame_end;
+			if (elapsed < target)
+			{
+				const auto rem_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(target - elapsed).count();
+				if (rem_ns > 250000)
+				{
+					if (dedi_wait_timer)
+					{
+						LARGE_INTEGER due{};
+						due.QuadPart = -(rem_ns / 100);
+						if (SetWaitableTimer(dedi_wait_timer, &due, 0, nullptr, nullptr, FALSE))
+						{
+							WaitForSingleObject(dedi_wait_timer, INFINITE);
+						}
+					}
+					else
+					{
+						const auto ms = static_cast<DWORD>(std::max<std::int64_t>(1, rem_ns / 1000000));
+						Sleep(ms);
+					}
+				}
+			}
+
+			dedi_last_frame_end = opt_clock::now();
+		}
+
+		void trim_dedi_working_set()
+		{
+			SetProcessWorkingSetSizeEx(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
+		}
+
+		void update_dedi_working_set_trim()
+		{
+			static auto last_level = -1;
+			static auto level_ready_time = opt_clock::time_point{};
+			static auto level_trimmed = false;
+			static auto had_clients = false;
+			static auto idle_since = opt_clock::time_point{};
+			static auto idle_trimmed = false;
+			static auto empty_since = opt_clock::time_point{};
+
+			const auto now = opt_clock::now();
+			if (!party::is_server_running())
+			{
+				set_dedi_timer_period_relaxed(false);
+				empty_since = {};
+				last_level = -1;
+				level_trimmed = false;
+				return;
+			}
+
+			const auto level = *game::sv_serverId_value >> 4;
+			if (level != last_level)
+			{
+				set_dedi_timer_period_relaxed(false);
+				empty_since = {};
+				last_level = level;
+				level_ready_time = now;
+				level_trimmed = false;
+			}
+
+			if (!level_trimmed && (now - level_ready_time) >= std::chrono::seconds(3))
+			{
+				level_trimmed = true;
+				trim_dedi_working_set();
+			}
+
+			const auto has_clients = party::get_client_count() > 0;
+			if (has_clients)
+			{
+				set_dedi_timer_period_relaxed(false);
+				empty_since = {};
+				had_clients = true;
+				idle_trimmed = false;
+			}
+			else
+			{
+				if (empty_since == opt_clock::time_point{})
+				{
+					empty_since = now;
+				}
+				else if ((now - empty_since) >= std::chrono::seconds(3))
+				{
+					set_dedi_timer_period_relaxed(true);
+				}
+
+				if (had_clients)
+				{
+					if (idle_since == opt_clock::time_point{})
+					{
+						idle_since = now;
+					}
+					else if (!idle_trimmed && (now - idle_since) >= std::chrono::seconds(5))
+					{
+						idle_trimmed = true;
+						had_clients = false;
+						idle_since = {};
+						trim_dedi_working_set();
+					}
+				}
+			}
+		}
+
+		void apply_dedi_subsystem_patches()
+		{
+			constexpr std::uint8_t ret_true[] = { 0xB0, 0x01, 0xC3 };
+
+			utils::hook::set<std::uint8_t>(0x140ECD60C, 0xC3);
+			utils::hook::copy(0x141B5AB80, ret_true, sizeof(ret_true));
+			utils::hook::nop(0x141B87FC6, 5);
+			utils::hook::set<std::uint8_t>(0x141B5A2A0, 0xC3);
+			utils::hook::set<std::uint8_t>(0x141B882F0, 0xC3);
+			utils::hook::nop(0x1413B4AB7, 5);
+			utils::hook::nop(0x1413B5051, 5);
+			utils::hook::set<std::uint8_t>(0x141B73980, 0xC3);
+			utils::hook::set<std::uint8_t>(0x1412CD984, 2);
+			utils::hook::set<std::uint8_t>(0x1419D27B0, 0xC3);
+			utils::hook::nop(0x140F64F6C, 5);
+			utils::hook::nop(0x1410B281B, 5);
+			utils::hook::nop(0x1410B2834, 5);
+			utils::hook::nop(0x1412AEAD1, 17);
+			utils::hook::set<std::uint8_t>(0x1415BBC00, 0xC3);
 		}
 
 		void apply_boot_dvar_overrides()
@@ -2485,7 +2719,7 @@ namespace optimization
 					std::lock_guard lock(zone_cache.map_mutex);
 					zone_cache.active_readers[tempdata] = std::move(reader);
 				}
-				else
+				else if (!game::environment::is_dedi())
 				{
 					auto rec = std::make_unique<zone_cache_recorder_t>();
 					rec->zone_name = zone_name;
@@ -2594,6 +2828,18 @@ namespace optimization
 		void stream_register_dvars_stub()
 		{
 			stream_register_dvars_hook.invoke<void>();
+
+			if (game::environment::is_dedi())
+			{
+				set_stream_dvar(game::stream_fileBuffers, 1);
+				set_stream_dvar(game::stream_inflightImagesKB, 0);
+				set_stream_dvar(game::stream_inflightMeshesKB, 0);
+				set_stream_dvar(game::stream_inflightGenericsKB, 0);
+				set_stream_dvar(game::stream_maxPakGapKB, 64);
+				set_stream_dvar(game::stream_primerReads, 1);
+				set_stream_dvar(game::stream_primerReadsLoad, 1);
+				return;
+			}
 
 			set_stream_dvar(game::stream_fileBuffers, 32);
 			set_stream_dvar(game::stream_inflightImagesKB, 65536);
@@ -3174,6 +3420,12 @@ namespace optimization
 			}
 		}
 
+		if (game::environment::is_dedi())
+		{
+			tls_oodle_scratch.release();
+			std::vector<std::uint8_t>().swap(tls_comp_stage);
+		}
+
 		zone_load_start_ms = 0;
 	}
 
@@ -3200,7 +3452,7 @@ namespace optimization
 
 	void track_file_open(void* handle, const wchar_t* name, const unsigned long access, const unsigned long)
 	{
-		if (is_dvar_enabled(opt_hdd_prefetch, true))
+		if (!game::environment::is_dedi() && is_dvar_enabled(opt_hdd_prefetch, true))
 		{
 			prefetcher.on_open(static_cast<HANDLE>(handle), name, access);
 		}
@@ -3216,7 +3468,7 @@ namespace optimization
 	public:
 		void* load_import(const std::string& library, const std::string& function) override
 		{
-			if (!_stricmp(library.data(), "KERNEL32.dll"))
+			if (!game::environment::is_dedi() && !_stricmp(library.data(), "KERNEL32.dll"))
 			{
 				if (function == "ReadFile") return read_file_stub;
 				if (function == "ReadFileEx") return read_file_ex_stub;
@@ -3229,7 +3481,10 @@ namespace optimization
 		void post_start() override
 		{
 			process_start_time = opt_clock::now();
-			prefetcher.init();
+			if (!game::environment::is_dedi())
+			{
+				prefetcher.init();
+			}
 		}
 
 		void post_load() override
@@ -3237,9 +3492,18 @@ namespace optimization
 			console::info("[opt] post_load at +%llu ms (SHA-NI: %s)\n",
 				elapsed_ms_since_start(), has_sha_ni() ? "enabled" : "fallback");
 
+			const auto dedi = game::environment::is_dedi();
+			if (dedi)
+			{
+				decompress_pool.max_threads = 4;
+			}
+
 			decompress_pool.ensure_started();
 			zone_cache.init();
-			xpak_cache.init();
+			if (!dedi)
+			{
+				xpak_cache.init();
+			}
 
 			db_sha256_hook.create(game::DB_SHA256, db_sha256_stub);
 			xpak_verify_pakfile_hook.create(game::XPak_VerifyPakfile, xpak_verify_pakfile_stub);
@@ -3251,8 +3515,15 @@ namespace optimization
 			preload_archive_data_hook.create(0x1411B2B70, preload_archive_data_stub);
 			db_read_xfile_hook.create(game::DB_ReadXFile, db_read_xfile_stub);
 			stream_register_dvars_hook.create(0x1413AC200, stream_register_dvars_stub);
-			stream_loader_queue_read_hook.create(0x1413B7710, stream_loader_queue_read_stub);
-			stream_loader_read_complete_hook.create(0x1413B7870, stream_loader_read_complete_stub);
+			if (!dedi)
+			{
+				stream_loader_queue_read_hook.create(0x1413B7710, stream_loader_queue_read_stub);
+				stream_loader_read_complete_hook.create(0x1413B7870, stream_loader_read_complete_stub);
+			}
+			else
+			{
+				apply_dedi_subsystem_patches();
+			}
 		}
 
 		void post_unpack() override
@@ -3271,6 +3542,12 @@ namespace optimization
 			cmd_exec_from_fastfile_hook.create(game::Cmd_Exec_ExecuteFromFastfile, cmd_exec_from_fastfile_stub);
 			alwaysloaded_update_hook.create(game::Stream_AlwaysLoaded_Update, alwaysloaded_update_stub);
 			alwaysloaded_timed_out_hook.create(game::Stream_AlwaysLoaded_TimedOut, alwaysloaded_timed_out_stub);
+			if (game::environment::is_dedi())
+			{
+				init_dedi_wait_timer();
+				com_sleep_to_frame_end_hook.create(game::Com_SleepToFrameEnd, com_sleep_to_frame_end_stub);
+				scheduler::loop(update_dedi_working_set_trim, scheduler::pipeline::main, 1s);
+			}
 
 			scheduler::once([]()
 			{
@@ -3301,6 +3578,11 @@ namespace optimization
 				opt_xpak_cache = game::Dvar_RegisterBool("opt_xpakCache", true, game::DVAR_FLAG_SAVED,
 					"Cache StreamLoader XPAK reads in local appdata for faster alwaysloaded streaming");
 			}, game::environment::is_dedi() ? scheduler::pipeline::main : scheduler::pipeline::renderer);
+		}
+
+		void pre_destroy() override
+		{
+			destroy_dedi_wait_timer();
 		}
 	};
 }
