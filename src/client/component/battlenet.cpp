@@ -161,7 +161,7 @@ namespace battlenet
 			UnlockPacksByLicenses(43337); // bnet_gamemode_3
 
 			if (*DVARBOOL_online_reconcile_killswitch)      Dvar_SetBool_Internal(*DVARBOOL_online_reconcile_killswitch, true);
-			if (*DVARBOOL_lui_showDebugLayer)               Dvar_SetBool_Internal(*DVARBOOL_lui_showDebugLayer, true);
+			if (*DVARBOOL_lui_showDebugLayer && console::demonware_debug()) Dvar_SetBool_Internal(*DVARBOOL_lui_showDebugLayer, true);
 			if (*DVARBOOL_online_challenge_fence_enabled)   Dvar_SetBool_Internal(*DVARBOOL_online_challenge_fence_enabled, false);
 
 			console::debug("[bnet] processed auth token\n");

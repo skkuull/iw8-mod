@@ -9,6 +9,7 @@
 
 #include <version.hpp>
 #include <utils/hook.hpp>
+#include <utils/flags.hpp>
 #include <utils/thread.hpp>
 #include <utils/concurrency.hpp>
 
@@ -233,6 +234,16 @@ namespace console
 	{
 		commands();
 		return 0;
+	}
+
+	bool demonware_debug()
+	{
+#ifdef DW_DEBUG
+		return true;
+#else
+		static const auto enabled = utils::flags::has_flag("demonware");
+		return enabled;
+#endif
 	}
 
 	void init()

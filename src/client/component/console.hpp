@@ -26,6 +26,9 @@ namespace console
 	void print(int type, const char* fmt, ...);
 	void print_engine_output(const std::string& text);
 
+	// demonware debugging (prints and the in-game debug overlay): -demonware, or always when built with DW_DEBUG
+	bool demonware_debug();
+
 	template <typename... Args>
 	void error(const char* fmt, Args&&... args)
 	{
@@ -55,9 +58,10 @@ namespace console
 	template <typename... Args>
 	void demonware(const char* fmt, Args&&... args)
 	{
-#ifdef DEBUG
-		print(con_type_debug, utils::string::va("[DW]: %s", fmt), std::forward<Args>(args)...);
-#endif
+		if (demonware_debug())
+		{
+			print(con_type_debug, utils::string::va("[DW]: %s", fmt), std::forward<Args>(args)...);
+		}
 	}
 
 	template <typename... Args>
