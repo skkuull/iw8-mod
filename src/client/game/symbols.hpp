@@ -35,6 +35,7 @@ namespace game
 	WEAK symbol<void()> Sys_CreateSplashWindow{ 0x141BD36B0 };
 	WEAK symbol<void()> Com_SleepToFrameEnd{ 0x1412AA8C0 };
 	WEAK symbol<void()> Com_FastFile_Frame_FrontEnd{ 0x1410B29C0 };
+	WEAK symbol<bool(const char* mapname)> Com_FastFile_IsLevelPreloadComplete{ 0x1410B34D0 };
 	WEAK symbol<void()> Com_CheckRecommendedSettings{ 0x1412AF330 };
 	WEAK symbol<bool()> Com_FrontEnd_IsInFrontEnd{ 0x1410C67A0 };
 	WEAK symbol<bool()> Com_IsAnyLocalServerRunning{ 0x1412B0250 };
@@ -71,6 +72,7 @@ namespace game
 	WEAK symbol<void()> SV_CmdsMP_CheckLoadGame{ 0x14136BF60 };
 	WEAK symbol<void()> SV_Cmd_EndTokenizedString{ 0x141298B90 };
 	WEAK symbol<const char* ()> SV_BotGetRandomName{ 0x141359880 };
+	WEAK symbol<SOCKET(const char* ip, int port)> UDP_OpenSocket{ 0x14148F5D0 };
 	WEAK symbol<short* ()> SV_ClientMP_AddTestClient{ 0x14136E570 };
 	WEAK symbol<const char* (const int index)> SV_Cmd_Argv{ 0x141298B10 };
 	WEAK symbol<void(const char* string)> SV_Cmd_TokenizeString{ 0x141298BD0 };

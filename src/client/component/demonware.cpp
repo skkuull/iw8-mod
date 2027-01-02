@@ -463,14 +463,17 @@ namespace demonware
 		}
 
 		utils::hook::detour net_start_hook;
-		bool net_start_stub(void* net, void* parameters)
+		bool net_start_stub(game::demonware::bdNetImpl* net, game::demonware::bdNetStartParams* params)
 		{
-			// bdNet skips STUN when bdNetStartParams carries a public address, so hand it the loopback one
-			auto* public_address = reinterpret_cast<sockaddr_in*>(static_cast<char*>(parameters) + 0x38);
-			public_address->sin_family = AF_INET;
-			public_address->sin_port = htons(*reinterpret_cast<uint16_t*>(static_cast<char*>(parameters) + 2));
-			public_address->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-			return net_start_hook.invoke<bool>(net, parameters);
+			params->m_overridePublicAddr.sin_family = AF_INET;
+			params->m_overridePublicAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+			const auto started = net_start_hook.invoke<bool>(net, params);
+
+			const auto bound_port = net->m_params.m_gamePort;
+			net->m_params.m_overridePublicAddr.sin_port = htons(bound_port);
+
+			return started;
 		}
 
 		int discard_event_log(void* task, const void*, unsigned int, unsigned int, const void*)

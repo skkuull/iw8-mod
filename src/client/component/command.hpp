@@ -56,6 +56,8 @@ namespace command
 	// Execute a command
 	void execute(std::string command, bool sync = false);
 
+	void set_startup_variable(const std::string& name);
+
 	// Retrieve the description of a command, returns "" if none exists
 	std::string get_description(const std::string& name);
 }

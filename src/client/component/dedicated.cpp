@@ -121,6 +121,8 @@ namespace dedicated
 				running_level = level;
 				game::DB_BackendCallbacks_CancelAllAndFlush();
 				game::Com_Printf(0, "Server is running: %s, %s, %i slots, port %u\n", mapname.data(), gametype.data(), max_clients, network::get_port());
+				game::Com_Printf(0, "Join on this PC with: connect 127.0.0.1:%u\n", network::get_port());
+				game::Com_Printf(0, "Type 'status' for the player list, 'quit' to stop the server\n");
 			}
 		}
 

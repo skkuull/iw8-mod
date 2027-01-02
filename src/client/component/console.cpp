@@ -12,7 +12,7 @@
 #include <utils/thread.hpp>
 #include <utils/concurrency.hpp>
 
-#define OUTPUT_HANDLE GetStdHandle(STD_OUTPUT_HANDLE)
+#define OUTPUT_HANDLE get_stream_handle(stdout)
 
 namespace game_console
 {
@@ -23,6 +23,43 @@ namespace console
 {
 	namespace
 	{
+		HANDLE get_stream_handle(FILE* stream)
+		{
+			return reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stream)));
+		}
+
+		void share_duplicated_handle(const DWORD standard_handle, FILE* stream)
+		{
+			const auto process = GetCurrentProcess();
+			HANDLE duplicate{};
+			if (DuplicateHandle(process, get_stream_handle(stream), process, &duplicate, 0, TRUE, DUPLICATE_SAME_ACCESS))
+			{
+				SetStdHandle(standard_handle, duplicate);
+			}
+		}
+
+		void protect_streams_from_other_modules()
+		{
+			share_duplicated_handle(STD_INPUT_HANDLE, stdin);
+			share_duplicated_handle(STD_OUTPUT_HANDLE, stdout);
+			share_duplicated_handle(STD_ERROR_HANDLE, stderr);
+		}
+
+		bool is_online_service_chatter(const std::string& line)
+		{
+			static constexpr std::array chatter
+			{
+				"[BNET]", "OnlineStorage:", "CreateTask", "ResolveTask", "Store download", "FenceManager_Frame",
+				"FavoriteFriends_", "friends list", "XPak_AddPackFile", "xpak is missing", ".xpak) does not exist",
+				"SpawnString", "Script Callstack:", "DW memory:", "LiveStorage_", "Tracker", "stats upload", "OnStatsWriteComplete",
+			};
+
+			return std::ranges::any_of(chatter, [&line](const char* text)
+			{
+				return line.find(text) != std::string::npos;
+			});
+		}
+
 		std::recursive_mutex print_mutex;
 		utils::hook::detour printf_hook;
 		template <typename... Args>
@@ -162,6 +199,11 @@ namespace console
 
 		for (const auto& line : utils::string::split(text, '\n'))
 		{
+			if (game::environment::is_dedi() && is_online_service_chatter(line))
+			{
+				continue;
+			}
+
 			const auto type = line.starts_with("^1") ? con_type_error : line.starts_with("^3") ? con_type_warning : con_type_info;
 			if (type != current_type)
 			{
@@ -200,18 +242,20 @@ namespace console
 		SetConsoleTitleA("IW8-Mod: " VERSION);
 
 		FILE* file;
-		freopen_s(&file, "CONIN$", "r", stdin);
+		freopen_s(&file, "CONIN$", "r+", stdin);
 		freopen_s(&file, "CONOUT$", "w", stdout);
 		freopen_s(&file, "CONOUT$", "w", stderr);
 
 		// Selecting text in the console window (quick edit) pauses every write to it,
 		// which froze the game on its next print
-		const auto input = GetStdHandle(STD_INPUT_HANDLE);
+		const auto input = get_stream_handle(stdin);
 		DWORD mode{};
 		if (GetConsoleMode(input, &mode))
 		{
 			SetConsoleMode(input, (mode | ENABLE_EXTENDED_FLAGS) & ~ENABLE_QUICK_EDIT_MODE);
 		}
+
+		protect_streams_from_other_modules();
 
 		// Load and set icon
 		auto hwnd = GetConsoleWindow();

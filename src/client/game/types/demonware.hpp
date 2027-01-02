@@ -1076,6 +1076,29 @@ namespace game::demonware
 
 	typedef DWLobbyService_LobbyStatus bdLoginConfig_LoginFlow;
 
+	struct bdNetStartParams
+	{
+		bool m_onlineGame;
+		unsigned short m_gamePort;
+		void* m_socket;
+		char __pad0[0x10];
+		unsigned short m_natTravPort;
+		char __pad1[0x16];
+		sockaddr_in m_overridePublicAddr;
+	};
+
+	assert_offsetof(bdNetStartParams, m_gamePort, 0x2);
+	assert_offsetof(bdNetStartParams, m_natTravPort, 0x20);
+	assert_offsetof(bdNetStartParams, m_overridePublicAddr, 0x38);
+
+	struct bdNetImpl
+	{
+		void* __vftable;
+		bdNetStartParams m_params;
+	};
+
+	assert_offsetof(bdNetImpl, m_params, 0x8);
+
 	struct bdAuthTicket
 	{
 		unsigned int m_magicNumber;

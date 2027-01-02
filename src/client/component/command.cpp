@@ -349,6 +349,23 @@ namespace command
 		add_sv(name, callback, "");
 	}
 
+	void set_startup_variable(const std::string& name)
+	{
+		parse_command_line();
+
+		for (auto i = 0; i < *game::com_num_console_lines; ++i)
+		{
+			game::Cmd_TokenizeString(game::com_console_lines.get()[i]);
+
+			if (game::Cmd_Argc() >= 3 && game::Cmd_Argv(0) == "set"s && game::Cmd_Argv(1) == name)
+			{
+				game::Dvar_SetCommand(game::Cmd_Argv(1), game::Cmd_Argv(2));
+			}
+
+			game::Cmd_EndTokenizedString();
+		}
+	}
+
 	void execute(std::string command, const bool sync)
 	{
 		command += "\n";

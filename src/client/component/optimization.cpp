@@ -1,3 +1,10 @@
+/*
+	warning: this code is NOT pretty at all, and i am sorry
+	on a HDD where my IW8 is located at, loading goes from 53+ seconds -> 11 seconds, with
+	boot times alone significally faster from boot -> main menu. every optimization here
+	has been tested on server & client for stability
+*/
+
 #include <std_include.hpp>
 #include "loader/component_loader.hpp"
 #include "optimization.hpp"

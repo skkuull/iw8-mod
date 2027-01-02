@@ -5,6 +5,7 @@
 
 #include "game/game.hpp"
 
+#include "command.hpp"
 #include "console.hpp"
 
 #include <utils/hook.hpp>
@@ -188,6 +189,21 @@ namespace network
 		return ntohs(address.sin_port);
 	}
 
+	namespace
+	{
+		SOCKET open_ip_socket_stub(const char* ip, const int port)
+		{
+			constexpr auto default_port = 26016;
+			static const auto* net_port = game::Dvar_RegisterInt("net_port", default_port, 1, std::numeric_limits<uint16_t>::max(),
+				game::DVAR_FLAG_NONE, "UDP port of the game");
+
+			command::set_startup_variable("net_port");
+
+			const auto retry = port - default_port;
+			return game::UDP_OpenSocket(ip, net_port->current.integer + retry);
+		}
+	}
+
 	class component final : public component_interface
 	{
 	public:
@@ -195,6 +211,8 @@ namespace network
 		{
 			// intercept connectionless packet handling
 			utils::hook::call(0x1415E12C7, cl_dispatch_connectionless_packet_stub);
+
+			utils::hook::call(0x1413E12F3, open_ip_socket_stub);
 
 			utils::hook::jump(game::GetProtocolVersion, get_protocol_version_stub);
 		}

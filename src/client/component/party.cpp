@@ -196,6 +196,30 @@ namespace party
 			}, scheduler::pipeline::server);
 		}
 
+		void connect_after_level_preload(const game::XSESSION_INFO& session, const std::string& mapname, const std::string& gametype)
+		{
+			console::info("Loading %s...\n", mapname.data());
+
+			scheduler::schedule([=, challenge = server_connection_state.challenge]()
+			{
+				if (server_connection_state.challenge != challenge || !game::Com_FrontEnd_IsInFrontEnd())
+				{
+					return scheduler::cond_end;
+				}
+
+				if (!game::Com_FastFile_IsLevelPreloadComplete(mapname.data()))
+				{
+					return scheduler::cond_continue;
+				}
+
+				static game::XSESSION_INFO session_info{};
+				session_info = session;
+
+				game::CL_MainMP_ConnectAndPreloadMap(0, &session_info, mapname.data(), gametype.data());
+				return scheduler::cond_end;
+			}, scheduler::pipeline::main);
+		}
+
 		void connect_to_party(const game::XSESSION_INFO& session, const std::string& mapname, const std::string& gametype,
 			const int sv_maxclients, const bool private_match)
 		{
@@ -217,15 +241,12 @@ namespace party
 			game::Dvar_SetInt(game::Dvar_FindVar("party_maxplayers"), sv_maxclients);
 			game::Dvar_SetBool(game::Dvar_FindVar("xblive_privatematch"), private_match);
 
+			update_usermap(mapname);
+
 			command::execute(utils::string::va("seta ui_mapname %s", mapname.data()), true);
 			command::execute(utils::string::va("seta ui_gametype %s", gametype.data()), true);
 
-			update_usermap(mapname);
-
-			static game::XSESSION_INFO session_info{};
-			session_info = session;
-
-			game::CL_MainMP_ConnectAndPreloadMap(0, &session_info, mapname.data(), gametype.data());
+			connect_after_level_preload(session, mapname, gametype);
 		}
 
 		void info_response_error(const std::string& error)
@@ -616,6 +637,12 @@ namespace party
 				if (mapname.empty())
 				{
 					info_response_error("Connection failed: Invalid map.");
+					return;
+				}
+
+				if (!fastfiles::exists(mapname))
+				{
+					info_response_error(utils::string::va("Connection failed: Map %s is not installed.", mapname.data()));
 					return;
 				}
 
