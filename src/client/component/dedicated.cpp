@@ -247,7 +247,7 @@ namespace dedicated
 		void add_client_at_accepted_address_stub(game::netadr_t* from, const unsigned int client_num)
 		{
 			game::netadr_t accepted_address{};
-			game::NetConnection_GetNetadr(&game::svs_clients[client_num].clientConnection, &accepted_address);
+			game::NetConnection_GetNetadr(&game::svs_clients[client_num]->clientConnection, &accepted_address);
 			from->addrHandleIndex = accepted_address.addrHandleIndex;
 
 			game::SvClientMP_AddClientAtAddress(from, client_num);
