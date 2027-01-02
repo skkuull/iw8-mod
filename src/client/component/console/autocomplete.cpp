@@ -46,6 +46,7 @@ namespace autocomplete
 		cycle_state cycle{};
 
 		std::deque<std::string> history;
+		cached_list maps_cache;
 
 		const std::unordered_set<std::string> set_commands = {"set", "seta", "sets", "setu"};
 		const std::unordered_set<std::string> dvar_commands = {"toggle", "togglep", "reset", "setfromdvar"};
@@ -278,8 +279,6 @@ namespace autocomplete
 
 			return maps;
 		}
-
-		cached_list maps_cache;
 
 		std::vector<match> get_maps()
 		{

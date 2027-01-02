@@ -19,6 +19,14 @@ namespace patches
 {
 	namespace
 	{
+		utils::hook::detour com_error_hook;
+		utils::hook::detour db_read_raw_file_hook;
+		utils::hook::detour com_register_common_dvars_hook;
+		utils::hook::detour sv_update_user_info_hook;
+		utils::hook::detour com_game_mode_supports_feature_hook;
+
+		std::vector<std::string> dvar_save_variables;
+
 		void set_unavailable_localize()
 		{
 			const char* text = "^1NOT AVAILABLE";
@@ -63,7 +71,6 @@ namespace patches
 			localized_strings::override("LUA_MENU/LOCAL_MULTIPLAYER_DESC", "Play ^-IW8-Mod^7 Multiplayer!");
 		}
 
-		utils::hook::detour com_error_hook;
 		void com_error_stub(const int error, const char* msg, ...)
 		{
 			char buffer[2048]{};
@@ -78,7 +85,6 @@ namespace patches
 			com_error_hook.invoke<void>(error, "%s", buffer);
 		}
 
-		utils::hook::detour db_read_raw_file_hook;
 		const char* db_read_raw_file_stub(const char* filename, char* buffer, const int size)
 		{
 			std::string data{};
@@ -103,7 +109,6 @@ namespace patches
 			return std::string{ username, username_len - 1 };
 		}
 
-		utils::hook::detour com_register_common_dvars_hook;
 		void com_register_common_dvars_stub()
 		{
 			game::dvar_t* name_dvar = nullptr;
@@ -124,7 +129,6 @@ namespace patches
 			return name->current.string;
 		}
 
-		utils::hook::detour sv_update_user_info_hook;
 		void sv_update_user_info_stub(void* client)
 		{
 			if (!strlen(game::Info_ValueForKey(game::SV_Cmd_Argv(1), "platform")))
@@ -135,7 +139,6 @@ namespace patches
 			return sv_update_user_info_hook.invoke<void>(client);
 		}
 
-		std::vector<std::string> dvar_save_variables;
 		void dvar_write_single_variable(const game::dvar_t* dvar, int* user_data)
 		{
 			if ((dvar->flags & game::DVAR_FLAG_SAVED) != 0)
@@ -177,7 +180,6 @@ namespace patches
 			game::Com_Error(game::ERR_DROP, utils::string::va("MISSING FILE\n%s.ff", fastfiles::get_current_fastfile().data()));
 		}
 
-		utils::hook::detour com_game_mode_supports_feature_hook;
 		bool com_game_mode_supports_feature_stub(game::Com_GameMode_Feature feature, game::GameModeType mode)
 		{
 			if (feature == game::FEATURE_GRAVITY)

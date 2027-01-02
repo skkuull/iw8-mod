@@ -14,6 +14,8 @@ namespace scheduler
 {
 	namespace
 	{
+		utils::hook::detour cl_screen_mp_draw_overlay_hook;
+
 		struct task
 		{
 			std::function<bool()> handler{};
@@ -116,7 +118,6 @@ namespace scheduler
 			return utils::hook::invoke<void*>(0x1412AB830);
 		}
 
-		utils::hook::detour cl_screen_mp_draw_overlay_hook;
 		void cl_screen_mp_draw_overlay_stub()
 		{
 			execute(pipeline::overlay);

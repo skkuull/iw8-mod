@@ -12633,7 +12633,7 @@ namespace database
 		unsigned char* next_out;
 		unsigned __int64 avail_out;
 		unsigned __int64 total_out;
-		DB_CompressorType compressor;
+		unsigned int compressor;
 	};
 
 	struct DB_LoadData
@@ -12727,7 +12727,7 @@ namespace database
 
 	struct DB_AuthSubHeader
 	{
-		char fastfileName[32];
+		char fastfileName[64];
 		unsigned int reserved;
 		DB_AuthHash masterBlockHashes[192];
 	};
@@ -12739,8 +12739,93 @@ namespace database
 		DB_AuthHash subheaderHash;
 		DB_AuthSignature signedSubheaderHash;
 		DB_AuthSubHeader subheader;
-		char padding[9904]; // not used
-	}; assert_sizeof(DB_AuthHeader, 0x4000);
+	}; assert_sizeof(DB_AuthHeader, 0x1970);
+	assert_offsetof(DB_AuthHeader, signedSubheaderHash, 0x2C);
+
+	struct DB_AuthLoadState
+	{
+		unsigned int inflateActive;
+		char fastfileName[64];
+		DB_AuthHeader header;
+		DB_MasterBlock masterBlock;
+		unsigned int masterBlockIndex;
+		unsigned int chunkIndex;
+		unsigned int chunkSize;
+		unsigned char chunk[0x4000];
+		DB_ReadStream stream;
+	};
+	assert_offsetof(DB_AuthLoadState, header, 0x44);
+	assert_offsetof(DB_AuthLoadState, masterBlock, 0x19B4);
+	assert_offsetof(DB_AuthLoadState, masterBlockIndex, 0x59B4);
+	assert_offsetof(DB_AuthLoadState, chunkIndex, 0x59B8);
+	assert_offsetof(DB_AuthLoadState, chunkSize, 0x59BC);
+	assert_offsetof(DB_AuthLoadState, chunk, 0x59C0);
+	assert_offsetof(DB_AuthLoadState, stream, 0x99C0);
+
+	struct DB_DecompressState
+	{
+		unsigned char currentUncompData[0x10000];
+		unsigned char pendingData[0x7E8B8];
+		unsigned __int64 uncompSizeLeft;
+		unsigned int currentUncompDataSize;
+		unsigned int currentUncompDataPtr;
+		unsigned int pendingSize;
+		unsigned int pendingPadding;
+		int(__fastcall* decompressionFunc)(DB_DecompressState*, const void*, void*, unsigned int, unsigned int);
+		struct
+		{
+			unsigned int compressedSize;
+			unsigned int uncompressedSize;
+			unsigned int encryptionCTR;
+		} currentHeader;
+		DB_ReadStream stream;
+		const void* encryptInfo;
+	};
+	assert_offsetof(DB_DecompressState, uncompSizeLeft, 0x8E8B8);
+	assert_offsetof(DB_DecompressState, pendingSize, 0x8E8C8);
+	assert_offsetof(DB_DecompressState, decompressionFunc, 0x8E8D0);
+	assert_offsetof(DB_DecompressState, currentHeader, 0x8E8D8);
+	assert_offsetof(DB_DecompressState, stream, 0x8E8E8);
+	assert_offsetof(DB_DecompressState, encryptInfo, 0x8E920);
+
+	struct DB_AuthLoadReader
+	{
+		DB_DecompressState state;
+		char __pad0[0x58];
+		DB_AuthLoadState auth;
+	};
+	assert_offsetof(DB_AuthLoadReader, auth, 0x8E980);
+
+	struct DB_AsyncIWFileLoad
+	{
+		struct ReadBuffer
+		{
+			unsigned char* m_buffer;
+			unsigned __int64 m_requestReadSize;
+			unsigned __int64 m_requestReadOffset;
+			unsigned int m_readState;
+		};
+
+		DB_AuthLoadReader* m_reader;
+		ReadBuffer* m_readBuffers[20];
+		unsigned int m_bufferCount;
+		unsigned int m_currentReadBuffer;
+		DBFile* m_dbFile;
+		unsigned __int64 m_sizeRead;
+		unsigned __int64 m_sizeInflated;
+		unsigned __int64 m_sizePassedToInflator;
+		unsigned __int64 m_fileSize;
+		unsigned __int64 m_committedMemorySize;
+		bool m_isFirstCompressedRead;
+	};
+	assert_offsetof(DB_AsyncIWFileLoad::ReadBuffer, m_readState, 0x18);
+	assert_offsetof(DB_AsyncIWFileLoad, m_bufferCount, 0xA8);
+	assert_offsetof(DB_AsyncIWFileLoad, m_currentReadBuffer, 0xAC);
+	assert_offsetof(DB_AsyncIWFileLoad, m_sizeRead, 0xB8);
+	assert_offsetof(DB_AsyncIWFileLoad, m_sizeInflated, 0xC0);
+	assert_offsetof(DB_AsyncIWFileLoad, m_sizePassedToInflator, 0xC8);
+	assert_offsetof(DB_AsyncIWFileLoad, m_fileSize, 0xD0);
+	assert_offsetof(DB_AsyncIWFileLoad, m_isFirstCompressedRead, 0xE0);
 
 	struct XPakHeader
 	{

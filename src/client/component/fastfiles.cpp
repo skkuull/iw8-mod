@@ -36,12 +36,20 @@ namespace fastfiles
 
 	namespace
 	{
+		utils::hook::detour db_try_load_x_file_internal_hook;
+		utils::hook::detour db_init_load_x_file_hook;
+		utils::hook::detour sys_create_file_hook;
+		utils::hook::detour com_game_mode_supports_map_hook;
+		utils::hook::detour db_pending_zones_queue_zone_set_hook;
+		utils::hook::detour db_zones_add_pending_zone_internal_hook;
+		utils::hook::detour db_add_xasset_hook;
+		utils::hook::detour db_find_xasset_header_hook;
+
 		char last_zone_name[256]{};
 		void* volatile last_asset_data = nullptr;
 		volatile int last_asset_type = -1;
 		volatile int pending_asset_type = -1;
 
-		utils::hook::detour db_try_load_x_file_internal_hook;
 		void db_try_load_x_file_internal_stub(const char* const zone_name, const char* const parent_zone_name, const unsigned int zone_flags, const bool is_base_map, const bool process_pre_loaded_zone, const bool was_paused, const int failure_mode)
 		{
 			strncpy_s(last_zone_name, zone_name, _TRUNCATE);
@@ -56,7 +64,6 @@ namespace fastfiles
 			optimization::end_zone_load(zone_name);
 		}
 
-		utils::hook::detour db_init_load_x_file_hook;
 		void db_init_load_x_file_stub(const char* name, std::uint64_t offset)
 		{
 			console::debug("Loading xfile %s\n", name);
@@ -159,7 +166,6 @@ namespace fastfiles
 			return game::DB_IsTerritory(zone.data()) ? game::SF_ZONE_TERRITORY : game::SF_ZONE;
 		}
 
-		utils::hook::detour sys_create_file_hook;
 		HANDLE sys_create_file_stub(const game::Sys_Folder folder, const char* base_filename, const unsigned int flags)
 		{
 			const auto result = sys_create_file_hook.invoke<HANDLE>(folder, base_filename, flags);
@@ -184,13 +190,11 @@ namespace fastfiles
 			return game::Sys_CreateFile(folder, base_filename, flags & ~(game::SYS_FILE_OVERLAPPED | game::SYS_FILE_NO_BUFFERING));
 		}
 
-		utils::hook::detour com_game_mode_supports_map_hook;
 		bool com_game_mode_supports_map_stub(const char* name)
 		{
 			return com_game_mode_supports_map_hook.invoke<bool>(name) || fastfiles::usermap_exists(name);
 		}
 
-		utils::hook::detour db_pending_zones_queue_zone_set_hook;
 		void db_pending_zones_queue_zone_set_stub(const char* parent_name, const unsigned int zone_flags, const bool is_base_map, bool load_server_zone, const int failure_mode, const unsigned int priority)
 		{
 			if (loadscreen::is_preloaded(parent_name))
@@ -230,7 +234,6 @@ namespace fastfiles
 			}
 		}
 
-		utils::hook::detour db_zones_add_pending_zone_internal_hook;
 		void db_zones_add_pending_zone_internal_stub(const char* parent_name, const char* fast_file_name, const unsigned int zone_flags, const bool is_base_map, const int failure_mode, const unsigned int priority)
 		{
 			std::string real_path{};
@@ -248,7 +251,6 @@ namespace fastfiles
 			return db_zones_add_pending_zone_internal_hook.invoke<void>(parent_name, fast_file_name, zone_flags, is_base_map, failure_mode, priority);
 		}
 
-		utils::hook::detour db_add_xasset_hook;
 		game::XAssetHeader db_add_xasset_stub(const game::XAssetType type, game::XAssetHeader* header_ptr)
 		{
 			const auto header = *header_ptr;
@@ -288,7 +290,6 @@ namespace fastfiles
 			grow_pool(game::ASSET_TYPE_SFX_PACKAGE); 		// 512 -> 1024
 		}
 
-		utils::hook::detour db_find_xasset_header_hook;
 		game::XAssetHeader db_find_xasset_header_stub(game::XAssetType type, const char* name, const int allow_create_default)
 		{
 			auto result = db_find_xasset_header_hook.invoke<game::XAssetHeader>(type, name, allow_create_default);

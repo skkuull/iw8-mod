@@ -13,6 +13,8 @@ namespace logger
 {
 	namespace
 	{
+		utils::hook::detour com_print_message_hook;
+
 		// The game prints many lines per frame, so the game thread only queues them and a
 		// writer thread puts them on disk (flushing from the game thread stalled frames)
 		std::mutex queue_mutex;
@@ -60,7 +62,6 @@ namespace logger
 			}
 		}
 
-		utils::hook::detour com_print_message_hook;
 		void com_print_message_stub(const int channel, const char* msg, const int type)
 		{
 			if (msg && *msg && log_handle)

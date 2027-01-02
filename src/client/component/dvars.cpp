@@ -198,6 +198,11 @@ namespace dvars
 
 	namespace
 	{
+		utils::hook::detour dvar_register_new_hook;
+		utils::hook::detour dvar_re_register_hook;
+		utils::hook::detour dvar_de_register_hook;
+		utils::hook::detour dvar_register_variant_hook;
+
 		template <typename T>
 		T* find_dvar(std::unordered_map<std::string, T>& map, const std::string& name)
 		{
@@ -451,11 +456,6 @@ namespace dvars
 
 		dvars::crypt::hash(type, value);
 	}
-
-	utils::hook::detour dvar_register_new_hook;
-	utils::hook::detour dvar_re_register_hook;
-	utils::hook::detour dvar_de_register_hook;
-	utils::hook::detour dvar_register_variant_hook;
 
 	game::dvar_t* dvar_register_new(const char* name, unsigned int checksum, game::DvarType type, unsigned int flags,
 		game::DvarValue* value, game::DvarLimits* domain, char level, const char* description)

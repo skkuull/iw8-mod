@@ -14,6 +14,11 @@ namespace gameplay
 	namespace
 	{
 		utils::hook::detour pm_weapon_use_ammo_hook;
+		utils::hook::detour pm_crashland_hook;
+		utils::hook::detour jump_apply_slowdown_hook;
+		utils::hook::detour cg_override_impact_effect_type_hook;
+		utils::hook::detour mantle_can_mantle_hook;
+
 		void pm_weapon_use_ammo_stub(void* ps, const void* weapon, bool isAlternate, int amount, void* hand)
 		{
 			if (!dvars::player_sustainAmmo->current.enabled)
@@ -63,7 +68,6 @@ namespace gameplay
 			});
 		}
 
-		utils::hook::detour pm_crashland_hook;
 		void pm_crashland_stub(void* ps, void* pml)
 		{
 			if (dvars::jump_enableFallDamage->current.enabled)
@@ -77,7 +81,6 @@ namespace gameplay
 			utils::hook::invoke<void>(0x141101DB0, pm, pml, dvars::jump_height->current.value);
 		}
 
-		utils::hook::detour jump_apply_slowdown_hook;
 		void jump_apply_slowdown_stub(void* ps, void* pml)
 		{
 			if (dvars::jump_slowDownEnable->current.enabled)
@@ -96,7 +99,6 @@ namespace gameplay
 			return utils::hook::invoke<bool>(0x14112D5C0, pm, outTimeRemaining, a3);
 		}
 
-		utils::hook::detour cg_override_impact_effect_type_hook;
 		void cg_override_impact_effect_type_stub(int local_client_num, unsigned int source_ent_num, int* fx_impact_type)
 		{
 			if (dvars::cg_weaponImpactType->current.integer != -1)
@@ -107,7 +109,6 @@ namespace gameplay
 			cg_override_impact_effect_type_hook.invoke<void>(local_client_num, source_ent_num, fx_impact_type);
 		}
 
-		utils::hook::detour mantle_can_mantle_hook;
 		bool mantle_can_mantle_stub(void* pm, void* pml, const void* weaponMap, void* ps, void* worldId, const void* pmoveHandler, int traceMask, void* mresults, void* inOutWishDir, unsigned int gameTime)
 		{
 			if (!dvars::bg_mantle->current.enabled)

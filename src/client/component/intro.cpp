@@ -11,6 +11,8 @@ namespace intro
 {
 	namespace
 	{
+		utils::hook::detour cinematic_start_playback_hook;
+
 		game::dvar_t* get_intro_dvar()
 		{
 			static auto* dvar = game::Dvar_RegisterBool("intro", false, game::DVAR_FLAG_SAVED, "Play the intro videos");
@@ -23,7 +25,6 @@ namespace intro
 			return name == "startup" || name == "season_three_intro";
 		}
 
-		utils::hook::detour cinematic_start_playback_hook;
 		void cinematic_start_playback_stub(const char* name, unsigned int playback_flags, unsigned int start_offset_msec)
 		{
 			if (name && is_intro_video(name))

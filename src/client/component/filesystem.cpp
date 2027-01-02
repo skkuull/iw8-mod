@@ -18,6 +18,9 @@ namespace filesystem
 {
 	namespace
 	{
+		utils::hook::detour fs_startup_hook;
+		utils::hook::detour fs_build_os_path_hook;
+
 		// The first game instance keeps the data caches (main/*.dcache) locked, so a second
 		// instance on the same PC uses its own copies (toc0-2.dcache, ...)
 		std::wstring get_instance_cache_path(const wchar_t* name)
@@ -55,9 +58,6 @@ namespace filesystem
 			optimization::track_file_open(handle, target, access, filtered_flags);
 			return handle;
 		}
-
-		utils::hook::detour fs_startup_hook;
-		utils::hook::detour fs_build_os_path_hook;
 
 		const char* sys_default_install_path_stub()
 		{

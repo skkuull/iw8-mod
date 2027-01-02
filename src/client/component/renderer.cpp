@@ -13,6 +13,13 @@ namespace renderer
 {
 	namespace
 	{
+		utils::hook::detour vsync_present_deadline_hook;
+		utils::hook::detour rbt_spot_shadow_draw_hook;
+		utils::hook::detour rbt_spot_shadow_draw_dynamics_hook;
+		utils::hook::detour rbt_draw_pre_pass_hook;
+		utils::hook::detour sub_1418A77E0_hook;
+		utils::hook::detour sub_14189EBE0_hook;
+
 		uint64_t get_tsc_ticks_per_ms()
 		{
 			static const auto ticks = []
@@ -32,7 +39,6 @@ namespace renderer
 			return ticks;
 		}
 
-		utils::hook::detour vsync_present_deadline_hook;
 		uint64_t vsync_present_deadline_stub()
 		{
 			// With v-sync on, the frame limiter sleeps until a deadline computed from the swapchain's
@@ -48,7 +54,6 @@ namespace renderer
 			return deadline;
 		}
 
-		utils::hook::detour rbt_spot_shadow_draw_hook;
 		void rbt_spot_shadow_draw_stub(void* gfxContext, const void* taskInfo, const void* viewInfo, const void* data)
 		{
 			if (dvars::r_fullbright->current.integer == 1)
@@ -59,7 +64,6 @@ namespace renderer
 			rbt_spot_shadow_draw_hook.invoke<void>(gfxContext, taskInfo, viewInfo, data);
 		}
 
-		utils::hook::detour rbt_spot_shadow_draw_dynamics_hook;
 		void rbt_spot_shadow_draw_dynamics_stub(void* gfxContext, const void* taskInfo, const void* viewInfo, const void* data)
 		{
 			if (dvars::r_fullbright->current.integer == 2)
@@ -70,7 +74,6 @@ namespace renderer
 			rbt_spot_shadow_draw_dynamics_hook.invoke<void>(gfxContext, taskInfo, viewInfo, data);
 		}
 
-		utils::hook::detour rbt_draw_pre_pass_hook;
 		void rbt_draw_pre_pass_stub(void* gfxContext, const void* taskInfo, const void* viewInfo, const void* data)
 		{
 			if (dvars::r_fullbright->current.integer == 3)
@@ -81,7 +84,6 @@ namespace renderer
 			rbt_draw_pre_pass_hook.invoke<void>(gfxContext, taskInfo, viewInfo, data);
 		}
 
-		utils::hook::detour sub_1418A77E0_hook;
 		void sub_1418A77E0_stub(void* gfxContext, const void* taskInfo, const void* viewInfo, const void* data)
 		{
 			if (dvars::r_fullbright->current.integer == 4)
@@ -92,7 +94,6 @@ namespace renderer
 			sub_1418A77E0_hook.invoke<void>(gfxContext, taskInfo, viewInfo, data);
 		}
 
-		utils::hook::detour sub_14189EBE0_hook;
 		void sub_14189EBE0_stub(void* gfxContext, const void* taskInfo, const void* viewInfo, const void* data)
 		{
 			if (dvars::r_fullbright->current.integer == 5)

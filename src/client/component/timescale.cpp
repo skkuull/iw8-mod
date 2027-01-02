@@ -12,6 +12,8 @@ namespace timescale
 {
 	namespace
 	{
+		utils::hook::detour com_set_slow_motion_hook;
+
 		void com_init_dobj_stub()
 		{
 			utils::hook::invoke<void>(0x1412B61F0); // call original
@@ -23,7 +25,6 @@ namespace timescale
 			}
 		}
 
-		utils::hook::detour com_set_slow_motion_hook;
 		void com_set_slow_motion_stub(float startTimescale, float endTimescale, int deltaMsec)
 		{
 			com_set_slow_motion_hook.invoke<void>(startTimescale, endTimescale, deltaMsec);

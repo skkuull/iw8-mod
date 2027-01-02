@@ -46,48 +46,8 @@ namespace optimization
 	{
 		using opt_clock = std::chrono::steady_clock;
 
-		constexpr std::size_t auth_state_offset = 0x8E980;
-		constexpr std::size_t auth_inflate_active_offset = 0x00;
-		constexpr std::size_t auth_hash_table_index_offset = 0x59B4;
-		constexpr std::size_t auth_block_hash_index_offset = 0x59B8;
-		constexpr std::size_t auth_accum_offset = 0x59BC;
-		constexpr std::size_t auth_in_offset = 0x59C0;
-		constexpr std::size_t auth_stream_offset = 0x99C0;
-		constexpr std::size_t auth_master_copy_offset = 0x44;
-		constexpr std::size_t auth_master_copy_size = 0x1970;
-		constexpr std::size_t auth_block_table_offset = 0x19B4;
 		constexpr std::size_t auth_chunk_size = 0x4000;
 		constexpr std::uint32_t auth_chunks_per_table = 0x201;
-
-		constexpr std::size_t inflator_cur_uncomp_offset = 0x00000;
-		constexpr std::size_t inflator_pending_data_offset = 0x10000;
-		constexpr std::size_t inflator_uncomp_left_offset = 0x8E8B8;
-		constexpr std::size_t inflator_cur_uncomp_size_offset = 0x8E8C0;
-		constexpr std::size_t inflator_cur_uncomp_ptr_offset = 0x8E8C4;
-		constexpr std::size_t inflator_pending_size_offset = 0x8E8C8;
-		constexpr std::size_t inflator_pending_pad_offset = 0x8E8CC;
-		constexpr std::size_t inflator_decompress_fn_offset = 0x8E8D0;
-		constexpr std::size_t inflator_hdr_comp_size_offset = 0x8E8D8;
-		constexpr std::size_t inflator_hdr_uncomp_size_offset = 0x8E8DC;
-		constexpr std::size_t inflator_hdr_seed_offset = 0x8E8E0;
-		constexpr std::size_t inflator_next_in_offset = 0x8E8E8;
-		constexpr std::size_t inflator_avail_in_offset = 0x8E8F0;
-		constexpr std::size_t inflator_total_in_offset = 0x8E8F8;
-		constexpr std::size_t inflator_next_out_offset = 0x8E900;
-		constexpr std::size_t inflator_avail_out_offset = 0x8E908;
-		constexpr std::size_t inflator_total_out_offset = 0x8E910;
-		constexpr std::size_t inflator_compressor_offset = 0x8E918;
-		constexpr std::size_t inflator_decrypt_key_offset = 0x8E920;
-
-		constexpr std::size_t loader_inflator_offset = 0x00;
-		constexpr std::size_t loader_buffers_offset = 0x08;
-		constexpr std::size_t loader_buffer_count_offset = 0xA8;
-		constexpr std::size_t loader_cur_buf_idx_offset = 0xAC;
-		constexpr std::size_t loader_next_read_offset = 0xB8;
-		constexpr std::size_t loader_total_uncomp_offset = 0xC0;
-		constexpr std::size_t loader_total_comp_offset = 0xC8;
-		constexpr std::size_t loader_file_size_offset = 0xD0;
-		constexpr std::size_t loader_need_setup_offset = 0xE0;
 
 		constexpr std::size_t oodle_scratch_size = 0x6C0B8;
 		constexpr std::size_t max_iwc_batch_blocks = 64;
@@ -95,9 +55,6 @@ namespace optimization
 		constexpr std::size_t max_iwc_uncomp_block = 0x10000;
 		constexpr std::size_t iwc_comp_stage_size = max_iwc_batch_blocks * max_iwc_comp_block;
 		constexpr std::size_t iwc_min_parallel_read = 0x20000;
-
-		constexpr std::uintptr_t addr_stream_decompressor_step = 0x1413AA780;
-		constexpr std::uintptr_t addr_lz4_decompress = 0x141F8B5F0;
 
 		constexpr std::uint32_t prefetch_magic = 0x32465049;
 		constexpr std::uint64_t prefetch_batch_bytes = 256ULL << 20;
@@ -122,30 +79,7 @@ namespace optimization
 		constexpr std::uint64_t xpak_cache_max_disk_bytes = 512ULL << 20;
 		constexpr std::uint64_t xpak_cache_max_queue_bytes = 256ULL << 20;
 
-		constexpr std::uintptr_t addr_bd_nat_discovery_cfg_ctor = 0x14217E480;
-		constexpr std::uintptr_t addr_aftermath_init_1 = 0x1418BB160;
-		constexpr std::uintptr_t addr_aftermath_init_2 = 0x1418BB3E0;
-
-		constexpr std::uintptr_t addr_check_first_snapshot_min_delay = 0x1410C8F10;
-		constexpr std::uintptr_t addr_stream_load_sync_is_complete = 0x1413AE270;
-		constexpr std::uintptr_t addr_stream_register_dvars = 0x1413AC200;
-		constexpr std::uintptr_t addr_stream_loader_queue_read = 0x1413B7710;
-		constexpr std::uintptr_t addr_stream_loader_read_complete = 0x1413B7870;
-		constexpr std::uintptr_t addr_stream_loader_dummy_cb = 0x1413AD630;
-		constexpr std::uintptr_t addr_xpak_get_name = 0x14159ED70;
-		constexpr std::uintptr_t addr_preload_archive_data = 0x1411B2B70;
-
-		constexpr std::uintptr_t addr_dvar_stream_file_buffers = 0x14E2F9130;
-		constexpr std::uintptr_t addr_dvar_stream_inflight_images_kb = 0x14E2F9140;
-		constexpr std::uintptr_t addr_dvar_stream_inflight_meshes_kb = 0x14E2F9148;
-		constexpr std::uintptr_t addr_dvar_stream_inflight_generics_kb = 0x14E2F9150;
-		constexpr std::uintptr_t addr_dvar_stream_max_pak_gap_kb = 0x14E2F9158;
-		constexpr std::uintptr_t addr_dvar_stream_primer_reads = 0x14E2F9170;
-		constexpr std::uintptr_t addr_dvar_stream_primer_reads_load = 0x14E2F9178;
-
-		using lz4_decompress_fn = int(*)(const void* src, void* dst, int dst_size);
 		using stream_decompressor_step_fn = int(*)(std::uint8_t* ctx);
-		using xpak_get_name_fn = const char*(*)(std::uint32_t xpak_idx);
 		using stream_cb_op_fn = void(*)(void* dst, const void* src, int op);
 
 		opt_clock::time_point process_start_time{};
@@ -197,21 +131,8 @@ namespace optimization
 		struct zone_cache_recorder_t;
 		thread_local zone_cache_reader_t* tls_zc_reader = nullptr;
 		thread_local zone_cache_recorder_t* tls_zc_recorder = nullptr;
-
-		struct stream_slice_t
-		{
-			std::uint8_t* next_in;
-			std::uint64_t avail_in;
-			std::uint64_t total_in;
-		};
-
-		struct out_slice_t
-		{
-			std::uint8_t* next_out;
-			std::uint64_t avail_out;
-			std::uint64_t total_out;
-			std::uint32_t compressor;
-		};
+		thread_local std::int64_t zone_load_start_ms = 0;
+		thread_local int zone_load_prev_priority = THREAD_PRIORITY_NORMAL;
 
 		struct oodle_scratch_t
 		{
@@ -1040,291 +961,250 @@ namespace optimization
 			return xpak_verify_pakfile_hook.invoke<bool>(name, header);
 		}
 
-		bool db_auth_load_verify_chunk_stub(void* auth_state, const std::uint8_t* chunk, bool* is_hash_table)
+		bool db_auth_load_verify_chunk_stub(game::DB_AuthLoadState* auth, const std::uint8_t* chunk, bool* is_hash_table)
 		{
 			if (is_dvar_disabled(db_verify_zone_hashes))
 			{
-				auto* auth = static_cast<std::uint8_t*>(auth_state);
-				auto* hash_table_index = reinterpret_cast<std::uint32_t*>(auth + auth_hash_table_index_offset);
-				auto* block_hash_index = reinterpret_cast<std::uint32_t*>(auth + auth_block_hash_index_offset);
-
-				if (*hash_table_index == 0)
+				if (auth->masterBlockIndex == 0)
 				{
 					*is_hash_table = true;
-					std::memcpy(auth + auth_master_copy_offset, chunk, auth_master_copy_size);
-					*reinterpret_cast<std::uint64_t*>(auth + auth_hash_table_index_offset) = 1;
+					std::memcpy(&auth->header, chunk, sizeof(auth->header));
+					auth->masterBlockIndex = 1;
+					auth->chunkIndex = 0;
 					return true;
 				}
 
-				if (*block_hash_index == 0)
+				if (auth->chunkIndex == 0)
 				{
 					*is_hash_table = true;
-					std::memcpy(auth + auth_block_table_offset, chunk, auth_chunk_size);
-					*block_hash_index = 1;
+					std::memcpy(&auth->masterBlock, chunk, sizeof(auth->masterBlock));
+					auth->chunkIndex = 1;
 					return true;
 				}
 
 				*is_hash_table = false;
-				if (++(*block_hash_index) == auth_chunks_per_table)
+				if (++auth->chunkIndex == auth_chunks_per_table)
 				{
-					++(*hash_table_index);
-					*block_hash_index = 0;
+					++auth->masterBlockIndex;
+					auth->chunkIndex = 0;
 				}
 				return true;
 			}
 
-			return db_auth_load_verify_chunk_hook.invoke<bool>(auth_state, chunk, is_hash_table);
+			return db_auth_load_verify_chunk_hook.invoke<bool>(auth, chunk, is_hash_table);
 		}
 
-		int db_auth_load_inflate_stub(std::uint8_t* inflator)
+		int db_auth_load_inflate_stub(game::DB_AuthLoadReader* reader)
 		{
-			auto* auth = inflator + auth_state_offset;
-			const auto inflate_active = *reinterpret_cast<std::uint32_t*>(auth + auth_inflate_active_offset);
-			if (!inflate_active)
+			auto* auth = &reader->auth;
+			if (!auth->inflateActive)
 			{
-				return game::DB_Inflate_Internal(inflator) ? 0 : 1;
+				return game::DB_Inflate_Internal(&reader->state) ? 0 : 1;
 			}
 
 			if (!is_dvar_disabled(db_verify_zone_hashes))
 			{
-				return db_auth_load_inflate_hook.invoke<int>(inflator);
+				return db_auth_load_inflate_hook.invoke<int>(reader);
 			}
 
-			auto* accum = reinterpret_cast<std::uint32_t*>(auth + auth_accum_offset);
-			auto* hash_table_index = reinterpret_cast<std::uint32_t*>(auth + auth_hash_table_index_offset);
-			auto* block_hash_index = reinterpret_cast<std::uint32_t*>(auth + auth_block_hash_index_offset);
-			auto* auth_in = reinterpret_cast<stream_slice_t*>(auth + auth_stream_offset);
-			auto* auth_out = reinterpret_cast<out_slice_t*>(auth + auth_stream_offset + sizeof(stream_slice_t));
-			auto* inf_in = reinterpret_cast<stream_slice_t*>(inflator + inflator_next_in_offset);
-			auto* inf_out = reinterpret_cast<out_slice_t*>(inflator + inflator_next_out_offset);
+			auto* stream = &reader->state.stream;
 
-			if (*accum == 0 && auth_in->avail_in == 0 && *hash_table_index != 0 && *block_hash_index >= 1 && inf_in->avail_in >= auth_chunk_size)
+			if (auth->chunkSize == 0 && auth->stream.avail_in == 0 && auth->masterBlockIndex != 0 && auth->chunkIndex >= 1 && stream->avail_in >= auth_chunk_size)
 			{
-				const auto chunks_in_stage = static_cast<std::uint64_t>(inf_in->avail_in / auth_chunk_size);
-				const auto chunks_in_table = static_cast<std::uint64_t>(auth_chunks_per_table - *block_hash_index);
+				const auto chunks_in_stage = static_cast<std::uint64_t>(stream->avail_in / auth_chunk_size);
+				const auto chunks_in_table = static_cast<std::uint64_t>(auth_chunks_per_table - auth->chunkIndex);
 				const auto batch_chunks = std::min(chunks_in_stage, chunks_in_table);
 				if (batch_chunks > 0)
 				{
 					const auto batch_bytes = batch_chunks * auth_chunk_size;
-					auto* base = inf_in->next_in;
+					auto* base = stream->next_in;
 
-					inf_in->next_in += batch_bytes;
-					inf_in->avail_in -= batch_bytes;
-					inf_in->total_in += batch_bytes;
+					stream->next_in += batch_bytes;
+					stream->avail_in -= batch_bytes;
+					stream->total_in += batch_bytes;
 
-					*block_hash_index += static_cast<std::uint32_t>(batch_chunks);
-					if (*block_hash_index == auth_chunks_per_table)
+					auth->chunkIndex += static_cast<std::uint32_t>(batch_chunks);
+					if (auth->chunkIndex == auth_chunks_per_table)
 					{
-						++(*hash_table_index);
-						*block_hash_index = 0;
+						++auth->masterBlockIndex;
+						auth->chunkIndex = 0;
 					}
 
-					*auth_out = *inf_out;
-					const auto saved_in = *inf_in;
+					const auto saved_stream = *stream;
 
-					inf_in->next_in = base;
-					inf_in->avail_in = batch_bytes;
-					inf_in->total_in = auth_in->total_in;
+					stream->next_in = base;
+					stream->avail_in = batch_bytes;
+					stream->total_in = auth->stream.total_in;
 
-					const auto ok = game::DB_Inflate_Internal(inflator);
+					const auto ok = game::DB_Inflate_Internal(&reader->state);
 
-					*auth_in = *inf_in;
-					*auth_out = *inf_out;
-					*inf_in = saved_in;
+					auth->stream = *stream;
+					stream->next_in = saved_stream.next_in;
+					stream->avail_in = saved_stream.avail_in;
+					stream->total_in = saved_stream.total_in;
 
 					if (!ok)
 					{
-						*accum = 0;
+						auth->chunkSize = 0;
 						return 1;
 					}
 
-					if (auth_in->avail_in > 0)
+					if (auth->stream.avail_in > 0)
 					{
-						*accum = static_cast<std::uint32_t>(auth_chunk_size);
+						auth->chunkSize = static_cast<std::uint32_t>(auth_chunk_size);
 					}
 					else
 					{
-						auth_in->next_in = nullptr;
-						*accum = 0;
+						auth->stream.next_in = nullptr;
+						auth->chunkSize = 0;
 					}
 
-					if (inf_out->avail_out == 0)
+					if (stream->avail_out == 0)
 					{
 						return 0;
 					}
 				}
 			}
 
-			return db_auth_load_inflate_hook.invoke<int>(inflator);
+			return db_auth_load_inflate_hook.invoke<int>(reader);
 		}
 
-		bool loader_has_avail_in(const std::uint8_t* inflator)
+		bool loader_has_avail_in(const game::DB_AuthLoadReader* reader)
 		{
-			const auto avail_in = *reinterpret_cast<const std::uint64_t*>(inflator + inflator_avail_in_offset);
-			if (avail_in != 0)
+			return reader->state.stream.avail_in != 0 || (reader->auth.inflateActive && reader->auth.stream.avail_in != 0);
+		}
+
+		bool loader_ensure_input_buffer(game::DB_AsyncIWFileLoad* loader)
+		{
+			auto* reader = loader->m_reader;
+			if (loader_has_avail_in(reader))
 			{
 				return true;
 			}
 
-			const auto inflate_active = *reinterpret_cast<const std::uint32_t*>(inflator + auth_state_offset + auth_inflate_active_offset);
-			if (inflate_active != 0)
-			{
-				const auto auth_avail_in = *reinterpret_cast<const std::uint64_t*>(inflator + auth_state_offset + auth_stream_offset + 8);
-				if (auth_avail_in != 0)
-				{
-					return true;
-				}
-			}
-
-			return false;
-		}
-
-		bool loader_ensure_input_buffer(std::uint8_t* loader)
-		{
-			auto* inflator = *reinterpret_cast<std::uint8_t**>(loader + loader_inflator_offset);
-			if (loader_has_avail_in(inflator))
-			{
-				return true;
-			}
-
-			const auto file_size = *reinterpret_cast<std::uint64_t*>(loader + loader_file_size_offset);
-			const auto total_comp = *reinterpret_cast<std::uint64_t*>(loader + loader_total_comp_offset);
-			if (total_comp >= file_size)
+			if (loader->m_sizePassedToInflator >= loader->m_fileSize)
 			{
 				return false;
 			}
 
-			const auto buf_count = *reinterpret_cast<std::uint32_t*>(loader + loader_buffer_count_offset);
-			auto* cur_idx = reinterpret_cast<std::uint32_t*>(loader + loader_cur_buf_idx_offset);
-			auto** buffers = reinterpret_cast<std::uint8_t**>(loader + loader_buffers_offset);
+			loader->m_readBuffers[loader->m_currentReadBuffer]->m_readState = 0;
 
-			auto* prev_buf = buffers[*cur_idx];
-			*reinterpret_cast<std::uint32_t*>(prev_buf + 0x18) = 0;
+			const auto next_buffer = (loader->m_currentReadBuffer + 1) % loader->m_bufferCount;
+			loader->m_currentReadBuffer = next_buffer;
+			game::DB_AsyncIWFileLoad_SetupDecompressor(loader->m_readBuffers[next_buffer], loader, &reader->state.stream);
 
-			const auto next_idx = (*cur_idx + 1) % buf_count;
-			*cur_idx = next_idx;
-			game::DB_AsyncIWFileLoad_SetupDecompressor(buffers[next_idx], loader, inflator + inflator_next_in_offset);
-
-			const auto next_read = *reinterpret_cast<std::uint64_t*>(loader + loader_next_read_offset);
-			if (next_read < file_size)
+			if (loader->m_sizeRead < loader->m_fileSize)
 			{
-				const auto ahead_idx = (next_idx + 1) % buf_count;
-				if (*reinterpret_cast<std::uint32_t*>(buffers[ahead_idx] + 0x18) == 0)
+				const auto ahead_buffer = (next_buffer + 1) % loader->m_bufferCount;
+				if (loader->m_readBuffers[ahead_buffer]->m_readState == 0)
 				{
 					game::DB_AsyncIWFileLoad_BatchRead(loader);
 				}
 			}
 
-			return loader_has_avail_in(inflator);
+			return loader_has_avail_in(reader);
 		}
 
-		bool pull_verified_stream_bytes(std::uint8_t* loader, std::uint8_t* dst, std::size_t need)
+		bool pull_verified_stream_bytes(game::DB_AsyncIWFileLoad* loader, std::uint8_t* dst, std::size_t need)
 		{
-			auto* inflator = *reinterpret_cast<std::uint8_t**>(loader + loader_inflator_offset);
-			auto* inf_in = reinterpret_cast<stream_slice_t*>(inflator + inflator_next_in_offset);
-			auto* auth = inflator + auth_state_offset;
-			const auto inflate_active = *reinterpret_cast<std::uint32_t*>(auth + auth_inflate_active_offset);
+			auto* stream = &loader->m_reader->state.stream;
+			auto* auth = &loader->m_reader->auth;
 
 			while (need > 0)
 			{
-				if (!inflate_active)
+				if (!auth->inflateActive)
 				{
-					if (inf_in->avail_in == 0 && !loader_ensure_input_buffer(loader))
+					if (stream->avail_in == 0 && !loader_ensure_input_buffer(loader))
 					{
 						return false;
 					}
 
-					const auto take = std::min<std::size_t>(need, static_cast<std::size_t>(inf_in->avail_in));
-					std::memcpy(dst, inf_in->next_in, take);
-					inf_in->next_in += take;
-					inf_in->avail_in -= take;
-					inf_in->total_in += take;
+					const auto take = std::min<std::size_t>(need, static_cast<std::size_t>(stream->avail_in));
+					std::memcpy(dst, stream->next_in, take);
+					stream->next_in += take;
+					stream->avail_in -= take;
+					stream->total_in += take;
 					dst += take;
 					need -= take;
 					continue;
 				}
 
-				auto* auth_in = reinterpret_cast<stream_slice_t*>(auth + auth_stream_offset);
-				auto* accum = reinterpret_cast<std::uint32_t*>(auth + auth_accum_offset);
-				auto* hash_table_index = reinterpret_cast<std::uint32_t*>(auth + auth_hash_table_index_offset);
-				auto* block_hash_index = reinterpret_cast<std::uint32_t*>(auth + auth_block_hash_index_offset);
-
-				while (auth_in->avail_in == 0)
+				while (auth->stream.avail_in == 0)
 				{
-					if (*accum == 0 && *hash_table_index != 0 && *block_hash_index >= 1 &&
-						inf_in->avail_in >= auth_chunk_size && is_dvar_disabled(db_verify_zone_hashes))
+					if (auth->chunkSize == 0 && auth->masterBlockIndex != 0 && auth->chunkIndex >= 1 &&
+						stream->avail_in >= auth_chunk_size && is_dvar_disabled(db_verify_zone_hashes))
 					{
-						const auto chunks_in_stage = static_cast<std::uint64_t>(inf_in->avail_in / auth_chunk_size);
-						const auto chunks_in_table = static_cast<std::uint64_t>(auth_chunks_per_table - *block_hash_index);
+						const auto chunks_in_stage = static_cast<std::uint64_t>(stream->avail_in / auth_chunk_size);
+						const auto chunks_in_table = static_cast<std::uint64_t>(auth_chunks_per_table - auth->chunkIndex);
 						const auto batch_chunks = std::min(chunks_in_stage, chunks_in_table);
 						if (batch_chunks > 0)
 						{
 							const auto batch_bytes = batch_chunks * auth_chunk_size;
-							auto* base = inf_in->next_in;
+							auto* base = stream->next_in;
 
-							inf_in->next_in += batch_bytes;
-							inf_in->avail_in -= batch_bytes;
-							inf_in->total_in += batch_bytes;
+							stream->next_in += batch_bytes;
+							stream->avail_in -= batch_bytes;
+							stream->total_in += batch_bytes;
 
-							*block_hash_index += static_cast<std::uint32_t>(batch_chunks);
-							if (*block_hash_index == auth_chunks_per_table)
+							auth->chunkIndex += static_cast<std::uint32_t>(batch_chunks);
+							if (auth->chunkIndex == auth_chunks_per_table)
 							{
-								++(*hash_table_index);
-								*block_hash_index = 0;
+								++auth->masterBlockIndex;
+								auth->chunkIndex = 0;
 							}
 
-							auth_in->next_in = base;
-							auth_in->avail_in = batch_bytes;
-							*accum = static_cast<std::uint32_t>(auth_chunk_size);
+							auth->stream.next_in = base;
+							auth->stream.avail_in = batch_bytes;
+							auth->chunkSize = static_cast<std::uint32_t>(auth_chunk_size);
 							break;
 						}
 					}
 
-					if (*accum < auth_chunk_size)
+					if (auth->chunkSize < auth_chunk_size)
 					{
-						if (inf_in->avail_in == 0 && !loader_ensure_input_buffer(loader))
+						if (stream->avail_in == 0 && !loader_ensure_input_buffer(loader))
 						{
 							return false;
 						}
 
-						const auto take = std::min<std::size_t>(auth_chunk_size - *accum, static_cast<std::size_t>(inf_in->avail_in));
-						std::memcpy(auth + auth_in_offset + *accum, inf_in->next_in, take);
-						inf_in->next_in += take;
-						inf_in->avail_in -= take;
-						inf_in->total_in += take;
-						*accum += static_cast<std::uint32_t>(take);
-						if (*accum < auth_chunk_size)
+						const auto take = std::min<std::size_t>(auth_chunk_size - auth->chunkSize, static_cast<std::size_t>(stream->avail_in));
+						std::memcpy(auth->chunk + auth->chunkSize, stream->next_in, take);
+						stream->next_in += take;
+						stream->avail_in -= take;
+						stream->total_in += take;
+						auth->chunkSize += static_cast<std::uint32_t>(take);
+						if (auth->chunkSize < auth_chunk_size)
 						{
 							continue;
 						}
 					}
 
 					bool is_hash_table = false;
-					if (!db_auth_load_verify_chunk_stub(auth, auth + auth_in_offset, &is_hash_table))
+					if (!db_auth_load_verify_chunk_stub(auth, auth->chunk, &is_hash_table))
 					{
-						*accum = 0;
+						auth->chunkSize = 0;
 						return false;
 					}
 
 					if (is_hash_table)
 					{
-						*accum = 0;
+						auth->chunkSize = 0;
 						continue;
 					}
 
-					auth_in->next_in = auth + auth_in_offset;
-					auth_in->avail_in = auth_chunk_size;
+					auth->stream.next_in = auth->chunk;
+					auth->stream.avail_in = auth_chunk_size;
 				}
 
-				const auto take = std::min<std::size_t>(need, static_cast<std::size_t>(auth_in->avail_in));
-				std::memcpy(dst, auth_in->next_in, take);
-				auth_in->next_in += take;
-				auth_in->avail_in -= take;
-				auth_in->total_in += take;
-				if (auth_in->avail_in == 0)
+				const auto take = std::min<std::size_t>(need, static_cast<std::size_t>(auth->stream.avail_in));
+				std::memcpy(dst, auth->stream.next_in, take);
+				auth->stream.next_in += take;
+				auth->stream.avail_in -= take;
+				auth->stream.total_in += take;
+				if (auth->stream.avail_in == 0)
 				{
-					auth_in->next_in = nullptr;
-					*accum = 0;
+					auth->stream.next_in = nullptr;
+					auth->chunkSize = 0;
 				}
 				dst += take;
 				need -= take;
@@ -1341,7 +1221,7 @@ namespace optimization
 			std::uint64_t out_offset;
 		};
 
-		void db_read_data_auth_cmp_stub(std::uint8_t* loader, std::uint8_t* out, const std::uint64_t size)
+		void db_read_data_auth_cmp_stub(game::DB_AsyncIWFileLoad* loader, std::uint8_t* out, const std::uint64_t size)
 		{
 			if (!is_dvar_enabled(opt_parallel_decompress, true) || size < iwc_min_parallel_read)
 			{
@@ -1349,30 +1229,19 @@ namespace optimization
 				return;
 			}
 
-			auto* inflator = *reinterpret_cast<std::uint8_t**>(loader + loader_inflator_offset);
-			auto* need_setup = reinterpret_cast<std::uint8_t*>(loader + loader_need_setup_offset);
-			if (*need_setup != 0)
+			auto* state = &loader->m_reader->state;
+			if (loader->m_isFirstCompressedRead)
 			{
-				const auto cur_idx = *reinterpret_cast<std::uint32_t*>(loader + loader_cur_buf_idx_offset);
-				auto** buffers = reinterpret_cast<std::uint8_t**>(loader + loader_buffers_offset);
-				game::DB_AsyncIWFileLoad_SetupDecompressor(buffers[cur_idx], loader, inflator + inflator_next_in_offset);
-				*need_setup = 0;
+				game::DB_AsyncIWFileLoad_SetupDecompressor(loader->m_readBuffers[loader->m_currentReadBuffer], loader, &state->stream);
+				loader->m_isFirstCompressedRead = false;
 			}
 
-			const auto compressor = *reinterpret_cast<std::uint32_t*>(inflator + inflator_compressor_offset);
-			const auto decrypt_key = *reinterpret_cast<void**>(inflator + inflator_decrypt_key_offset);
-			const auto decompress_fn = *reinterpret_cast<void**>(inflator + inflator_decompress_fn_offset);
-			const auto pending_size = *reinterpret_cast<std::uint32_t*>(inflator + inflator_pending_size_offset);
-			const auto hdr_comp = *reinterpret_cast<std::uint32_t*>(inflator + inflator_hdr_comp_size_offset);
-			const auto cur_uncomp_size = *reinterpret_cast<std::uint32_t*>(inflator + inflator_cur_uncomp_size_offset);
-			const auto cur_uncomp_ptr = *reinterpret_cast<std::uint32_t*>(inflator + inflator_cur_uncomp_ptr_offset);
-			auto* uncomp_left = reinterpret_cast<std::uint64_t*>(inflator + inflator_uncomp_left_offset);
+			const bool is_oodle = (state->decompressionFunc == game::DB_Block_DecompressOodle.get());
+			const bool is_lz4 = (state->decompressionFunc == game::DB_Block_DecompressLZ4.get());
 
-			const bool is_oodle = (decompress_fn == game::DB_Block_DecompressOodle.get());
-			const bool is_lz4 = (decompress_fn == game::DB_Block_DecompressLZ4.get());
-
-			if (compressor != 2 || decrypt_key != nullptr || (!is_oodle && !is_lz4) ||
-				pending_size != 0 || hdr_comp != 0 || cur_uncomp_ptr < cur_uncomp_size || *uncomp_left == 0)
+			if (state->stream.compressor != game::DB_COMPRESSOR_BLOCK || state->encryptInfo != nullptr || (!is_oodle && !is_lz4) ||
+				state->pendingSize != 0 || state->currentHeader.compressedSize != 0 ||
+				state->currentUncompDataPtr < state->currentUncompDataSize || state->uncompSizeLeft == 0)
 			{
 				db_read_data_auth_cmp_hook.invoke<void>(loader, out, size);
 				return;
@@ -1388,12 +1257,12 @@ namespace optimization
 			auto remaining = size;
 			iwc_block_desc_t batch[max_iwc_batch_blocks]{};
 
-			while (remaining >= max_iwc_uncomp_block && *uncomp_left > 0)
+			while (remaining >= max_iwc_uncomp_block && state->uncompSizeLeft > 0)
 			{
 				std::size_t batch_count = 0;
 				std::size_t stage_off = 0;
 				std::uint64_t batch_uncomp = 0;
-				auto sim_left = *uncomp_left;
+				auto sim_left = state->uncompSizeLeft;
 				bool pull_ok = true;
 
 				while (batch_count < max_iwc_batch_blocks && sim_left > 0 && batch_uncomp + max_iwc_uncomp_block <= remaining)
@@ -1413,11 +1282,9 @@ namespace optimization
 						uncomp_size > sim_left || batch_uncomp + uncomp_size > remaining ||
 						stage_off + padded > iwc_comp_stage_size)
 					{
-						std::memcpy(inflator + inflator_pending_data_offset, hdr, sizeof(hdr));
-						*reinterpret_cast<std::uint32_t*>(inflator + inflator_pending_size_offset) = sizeof(hdr);
-						*reinterpret_cast<std::uint32_t*>(inflator + inflator_hdr_comp_size_offset) = 0;
-						*reinterpret_cast<std::uint32_t*>(inflator + inflator_hdr_uncomp_size_offset) = 0;
-						*reinterpret_cast<std::uint32_t*>(inflator + inflator_hdr_seed_offset) = 0;
+						std::memcpy(state->pendingData, hdr, sizeof(hdr));
+						state->pendingSize = sizeof(hdr);
+						state->currentHeader = {};
 						break;
 					}
 
@@ -1445,7 +1312,6 @@ namespace optimization
 				}
 
 				const auto oodle_fn = *game::OodleLZ_Decompress_ptr.get();
-				const auto lz4_fn = reinterpret_cast<lz4_decompress_fn>(addr_lz4_decompress);
 				std::atomic<bool> failed{ false };
 
 				const auto* stage = comp_stage.data();
@@ -1469,7 +1335,7 @@ namespace optimization
 					}
 					else
 					{
-						if (lz4_fn(src, dst, static_cast<int>(b.uncomp_size)) < 0)
+						if (game::LZ4_decompress_fast(src, dst, static_cast<int>(b.uncomp_size)) < 0)
 						{
 							failed.store(true, std::memory_order_relaxed);
 						}
@@ -1483,11 +1349,11 @@ namespace optimization
 
 				out_cursor += batch_uncomp;
 				remaining -= batch_uncomp;
-				*uncomp_left -= batch_uncomp;
-				*reinterpret_cast<std::uint64_t*>(inflator + inflator_total_out_offset) += batch_uncomp;
-				*reinterpret_cast<std::uint64_t*>(loader + loader_total_uncomp_offset) += batch_uncomp;
+				state->uncompSizeLeft -= batch_uncomp;
+				state->stream.total_out += batch_uncomp;
+				loader->m_sizeInflated += batch_uncomp;
 
-				if (!pull_ok || *reinterpret_cast<std::uint32_t*>(inflator + inflator_pending_size_offset) != 0)
+				if (!pull_ok || state->pendingSize != 0)
 				{
 					break;
 				}
@@ -1604,7 +1470,6 @@ namespace optimization
 			}
 
 			const auto oodle_fn = *game::OodleLZ_Decompress_ptr.get();
-			const auto lz4_fn = reinterpret_cast<lz4_decompress_fn>(addr_lz4_decompress);
 			const auto use_scratch_size = std::max<std::size_t>(oodle_scratch_size, scratch_size);
 			std::atomic<bool> failed{ false };
 
@@ -1629,7 +1494,7 @@ namespace optimization
 				}
 				else
 				{
-					if (lz4_fn(job.src, job.dst, static_cast<int>(job.uncomp_size)) < 0)
+					if (game::LZ4_decompress_fast(job.src, job.dst, static_cast<int>(job.uncomp_size)) < 0)
 					{
 						failed.store(true, std::memory_order_relaxed);
 					}
@@ -1710,9 +1575,6 @@ namespace optimization
 
 			return true;
 		}
-
-		thread_local std::int64_t zone_load_start_ms = 0;
-		thread_local int zone_load_prev_priority = THREAD_PRIORITY_NORMAL;
 
 		void apply_boot_dvar_overrides()
 		{
@@ -1926,8 +1788,7 @@ namespace optimization
 			bool ok = false;
 			if (comp_size > 0 && comp_size < test_size)
 			{
-				const auto lz4_fn = reinterpret_cast<lz4_decompress_fn>(addr_lz4_decompress);
-				ok = lz4_fn(comp.data(), dec.data(), static_cast<int>(test_size)) >= 0 &&
+				ok = game::LZ4_decompress_fast(comp.data(), dec.data(), static_cast<int>(test_size)) >= 0 &&
 					std::memcmp(raw.data(), dec.data(), test_size) == 0;
 			}
 
@@ -1957,26 +1818,24 @@ namespace optimization
 			h = fnv1a_update(h, &total_size, sizeof(total_size));
 			h = fnv1a_update(h, &patch_count, sizeof(patch_count));
 
-			const auto* ff_loader = *reinterpret_cast<const std::uint8_t* const*>(tempdata + 0x5C8);
+			const auto* ff_loader = *reinterpret_cast<const game::DB_AsyncIWFileLoad* const*>(tempdata + 0x5C8);
 			if (ff_loader)
 			{
-				const auto ff_size = *reinterpret_cast<const std::uint64_t*>(ff_loader + loader_file_size_offset);
-				h = fnv1a_update(h, &ff_size, sizeof(ff_size));
-				const auto* inflator = *reinterpret_cast<const std::uint8_t* const*>(ff_loader + loader_inflator_offset);
-				if (inflator)
+				h = fnv1a_update(h, &ff_loader->m_fileSize, sizeof(ff_loader->m_fileSize));
+				if (ff_loader->m_reader)
 				{
-					h = fnv1a_update(h, inflator + 0x8E9F0, 256);
+					const auto& signature = ff_loader->m_reader->auth.header.signedSubheaderHash;
+					h = fnv1a_update(h, &signature, sizeof(signature));
 				}
 			}
 
 			const auto safe_patches = std::min<std::uint32_t>(patch_count, 32);
 			for (std::uint32_t i = 0; i < safe_patches; ++i)
 			{
-				const auto* p_loader = *reinterpret_cast<const std::uint8_t* const*>(tempdata + 0x5F0 + i * 8);
+				const auto* p_loader = *reinterpret_cast<const game::DB_AsyncIWFileLoad* const*>(tempdata + 0x5F0 + i * 8);
 				if (p_loader)
 				{
-					const auto p_size = *reinterpret_cast<const std::uint64_t*>(p_loader + loader_file_size_offset);
-					h = fnv1a_update(h, &p_size, sizeof(p_size));
+					h = fnv1a_update(h, &p_loader->m_fileSize, sizeof(p_loader->m_fileSize));
 				}
 				const auto* p_name = reinterpret_cast<const char*>(tempdata + 0x198 + i * 0x1D0);
 				h = fnv1a_update(h, p_name, strnlen(p_name, 128));
@@ -2086,7 +1945,6 @@ namespace optimization
 					slot.raw.resize(total_raw);
 				}
 
-				const auto lz4_fn = reinterpret_cast<lz4_decompress_fn>(addr_lz4_decompress);
 				std::atomic<bool> ok{ true };
 				decompress_pool.parallel_for(count, [&](const std::size_t i)
 				{
@@ -2097,7 +1955,7 @@ namespace optimization
 					{
 						std::memcpy(dst, src, bd.raw_size);
 					}
-					else if (lz4_fn(src, dst, static_cast<int>(bd.raw_size)) < 0)
+					else if (game::LZ4_decompress_fast(src, dst, static_cast<int>(bd.raw_size)) < 0)
 					{
 						ok.store(false, std::memory_order_relaxed);
 					}
@@ -2725,12 +2583,11 @@ namespace optimization
 			return stream_load_sync_is_complete_hook.invoke<int>(target_quality, unk_edx, max_time_sec, tr_max_time_sec, out_pct);
 		}
 
-		void set_raw_dvar_int(const std::uintptr_t ptr_addr, const int val)
+		void set_stream_dvar(const game::symbol<game::dvar_t*>& dvar, const int value)
 		{
-			auto* d = *reinterpret_cast<game::dvar_t**>(ptr_addr);
-			if (d)
+			if (*dvar)
 			{
-				game::Dvar_SetInt(d, val);
+				game::Dvar_SetInt(*dvar, value);
 			}
 		}
 
@@ -2738,13 +2595,13 @@ namespace optimization
 		{
 			stream_register_dvars_hook.invoke<void>();
 
-			set_raw_dvar_int(addr_dvar_stream_file_buffers, 32);
-			set_raw_dvar_int(addr_dvar_stream_inflight_images_kb, 65536);
-			set_raw_dvar_int(addr_dvar_stream_inflight_meshes_kb, 65536);
-			set_raw_dvar_int(addr_dvar_stream_inflight_generics_kb, 16384);
-			set_raw_dvar_int(addr_dvar_stream_max_pak_gap_kb, 1024);
-			set_raw_dvar_int(addr_dvar_stream_primer_reads, 16);
-			set_raw_dvar_int(addr_dvar_stream_primer_reads_load, 16);
+			set_stream_dvar(game::stream_fileBuffers, 32);
+			set_stream_dvar(game::stream_inflightImagesKB, 65536);
+			set_stream_dvar(game::stream_inflightMeshesKB, 65536);
+			set_stream_dvar(game::stream_inflightGenericsKB, 16384);
+			set_stream_dvar(game::stream_maxPakGapKB, 1024);
+			set_stream_dvar(game::stream_primerReads, 16);
+			set_stream_dvar(game::stream_primerReadsLoad, 16);
 		}
 
 		struct xpak_key_t
@@ -3083,8 +2940,7 @@ namespace optimization
 				return stream_loader_queue_read_hook.invoke<bool>(loader, slot_idx, xpak_idx, file_offset, read_size, cb_obj);
 			}
 
-			const auto get_name = reinterpret_cast<xpak_get_name_fn>(addr_xpak_get_name);
-			const char* xpak_name = get_name(xpak_idx);
+			const char* xpak_name = game::XPak_GetName(xpak_idx);
 			if (!xpak_name || !xpak_name[0] || std::strcmp(xpak_name, "XPAK NOT LOADED") == 0)
 			{
 				return stream_loader_queue_read_hook.invoke<bool>(loader, slot_idx, xpak_idx, file_offset, read_size, cb_obj);
@@ -3103,7 +2959,7 @@ namespace optimization
 			std::uint64_t data_offset = 0;
 			if (xpak_cache.try_lookup(key, data_offset))
 			{
-				*reinterpret_cast<void**>(slot + 0x00) = reinterpret_cast<void*>(addr_stream_loader_dummy_cb);
+				*reinterpret_cast<void**>(slot + 0x00) = reinterpret_cast<void*>(game::Stream_DummyReadCallback.get());
 				if (auto old_op = *reinterpret_cast<stream_cb_op_fn*>(slot + 0x08))
 				{
 					old_op(slot + 0x10, nullptr, 0);
@@ -3390,13 +3246,13 @@ namespace optimization
 			db_auth_load_verify_chunk_hook.create(game::DB_AuthLoad_VerifyChunk, db_auth_load_verify_chunk_stub);
 			db_auth_load_inflate_hook.create(game::DB_AuthLoad_Inflate, db_auth_load_inflate_stub);
 			db_read_data_auth_cmp_hook.create(game::DB_AsyncIWFileLoad_ReadDataAuthCmp, db_read_data_auth_cmp_stub);
-			stream_decompressor_step_hook.create(addr_stream_decompressor_step, stream_decompressor_step_stub);
+			stream_decompressor_step_hook.create(0x1413AA780, stream_decompressor_step_stub);
 			load_archive_data_hook.create(game::Load_ArchiveData, load_archive_data_stub);
-			preload_archive_data_hook.create(addr_preload_archive_data, preload_archive_data_stub);
+			preload_archive_data_hook.create(0x1411B2B70, preload_archive_data_stub);
 			db_read_xfile_hook.create(game::DB_ReadXFile, db_read_xfile_stub);
-			stream_register_dvars_hook.create(addr_stream_register_dvars, stream_register_dvars_stub);
-			stream_loader_queue_read_hook.create(addr_stream_loader_queue_read, stream_loader_queue_read_stub);
-			stream_loader_read_complete_hook.create(addr_stream_loader_read_complete, stream_loader_read_complete_stub);
+			stream_register_dvars_hook.create(0x1413AC200, stream_register_dvars_stub);
+			stream_loader_queue_read_hook.create(0x1413B7710, stream_loader_queue_read_stub);
+			stream_loader_read_complete_hook.create(0x1413B7870, stream_loader_read_complete_stub);
 		}
 
 		void post_unpack() override
@@ -3406,12 +3262,12 @@ namespace optimization
 			apply_boot_dvar_overrides();
 
 			constexpr std::uint8_t ret_false[] = { 0x30, 0xC0, 0xC3 };
-			utils::hook::copy(addr_aftermath_init_1, ret_false, sizeof(ret_false));
-			utils::hook::copy(addr_aftermath_init_2, ret_false, sizeof(ret_false));
+			utils::hook::copy(0x1418BB160, ret_false, sizeof(ret_false));
+			utils::hook::copy(0x1418BB3E0, ret_false, sizeof(ret_false));
 
-			bd_nat_discovery_cfg_ctor_hook.create(addr_bd_nat_discovery_cfg_ctor, bd_nat_discovery_cfg_ctor_stub);
-			check_first_snapshot_min_delay_hook.create(addr_check_first_snapshot_min_delay, check_first_snapshot_min_delay_stub);
-			stream_load_sync_is_complete_hook.create(addr_stream_load_sync_is_complete, stream_load_sync_is_complete_stub);
+			bd_nat_discovery_cfg_ctor_hook.create(0x14217E480, bd_nat_discovery_cfg_ctor_stub);
+			check_first_snapshot_min_delay_hook.create(0x1410C8F10, check_first_snapshot_min_delay_stub);
+			stream_load_sync_is_complete_hook.create(0x1413AE270, stream_load_sync_is_complete_stub);
 			cmd_exec_from_fastfile_hook.create(game::Cmd_Exec_ExecuteFromFastfile, cmd_exec_from_fastfile_stub);
 			alwaysloaded_update_hook.create(game::Stream_AlwaysLoaded_Update, alwaysloaded_update_stub);
 			alwaysloaded_timed_out_hook.create(game::Stream_AlwaysLoaded_TimedOut, alwaysloaded_timed_out_stub);
@@ -3444,7 +3300,7 @@ namespace optimization
 					"Skip artificial minimum loading screen delay and stream sync floor");
 				opt_xpak_cache = game::Dvar_RegisterBool("opt_xpakCache", true, game::DVAR_FLAG_SAVED,
 					"Cache StreamLoader XPAK reads in local appdata for faster alwaysloaded streaming");
-			}, scheduler::pipeline::renderer);
+			}, game::environment::is_dedi() ? scheduler::pipeline::main : scheduler::pipeline::renderer);
 		}
 	};
 }

@@ -14,6 +14,8 @@ namespace game_modes
 {
 	namespace
 	{
+		utils::hook::detour is_game_mode_allowed_hook;
+
 		// campaign and co-op aren't part of the install; the main menu locks a mode when
 		// Engine.IsGameModeAllowed(mode, controller) is false
 		struct game_mode
@@ -34,7 +36,6 @@ namespace game_modes
 			return fastfiles::exists(mode.zone, true);
 		}
 
-		utils::hook::detour is_game_mode_allowed_hook;
 		int is_game_mode_allowed_stub(const uintptr_t state)
 		{
 			const auto type = utils::hook::invoke<int64_t>(0x1420848F0, state, 1); // lua_tointeger
