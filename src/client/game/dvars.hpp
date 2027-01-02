@@ -6,7 +6,6 @@
 namespace dvars
 {
 	extern game::dvar_t* branding;
-	extern game::dvar_t* branding_dev;
 	extern game::dvar_t* lui_debug;
 	extern game::dvar_t* r_fullbright;
 	extern game::dvar_t* player_sustainAmmo;

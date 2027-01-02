@@ -18,6 +18,26 @@ namespace game
         return *party_systemActive != 0;
     }
 
+	const char* G_GAME_MODE_STRINGS_FORMATTED[] =
+	{
+		"None",
+		"Singleplayer",
+		"Multiplayer",
+		"Co-Op",
+	};
+
+	bool CL_IsGameClientActive(const int localClientNum)
+	{
+		const auto& client = clientUIActives[localClientNum];
+		return !client.frontEndSceneState[0] && client.cgameInitialized;
+	}
+
+	BgStatic*& BgStatic_GetActiveStatics()
+	{
+		auto* const* tls_blocks = reinterpret_cast<GameThreadLocalData**>(__readgsqword(0x58));
+		return tls_blocks[*TlsIndex]->activeStatics;
+	}
+
 	int R_TextWidth_fake(const char* text, int maxChars, GfxFont* font)
 	{
 		return static_cast<int>(strlen(text) * 10);

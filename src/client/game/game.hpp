@@ -61,6 +61,11 @@ namespace game
 	void client_println(int client_num, const std::string& text);
 	bool cheats_ok(int client_num = -1, bool print = false);
 	bool IsPartySystemActive();
+	BgStatic*& BgStatic_GetActiveStatics();
+	bool CL_IsGameClientActive(int localClientNum);
+
+	extern const char* G_GAME_MODE_STRINGS_FORMATTED[];
+
 	bool is_supported_version();
 	void verify_game_version();
 

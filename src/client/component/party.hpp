@@ -8,6 +8,14 @@ namespace party
 		game::netadr_t host;
 		std::string challenge;
 		bool hostDefined;
+		int max_clients;
+		std::string hostname;
+	};
+
+	struct discord_information
+	{
+		std::string image;
+		std::string image_text;
 	};
 
 	bool is_server_running();
@@ -19,6 +27,7 @@ namespace party
 
 	void connect(const game::netadr_t& target);
 	connection_state* get_server_connection_state();
+	std::optional<discord_information> get_server_discord_info();
 
 	int get_client_num_by_name(const std::string& name);
 }

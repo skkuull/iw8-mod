@@ -4,7 +4,6 @@
 #include "command.hpp"
 #include "console.hpp"
 #include "console/autocomplete.hpp"
-#include "branding.hpp"
 #include "scheduler.hpp"
 
 #include "game/game.hpp"
@@ -17,7 +16,6 @@
 #include "version.hpp"
 
 #define console_font game::R_RegisterFont("fonts/fira_mono_regular.ttf", 18)
-#define material_white game::Material_RegisterHandle("white")
 
 namespace game_console
 {
@@ -80,6 +78,12 @@ namespace game_console
 		game::vec4_t con_inputCmdMatchColor = { 0.80f, 0.80f, 1.0f, 1.0f };
 		game::vec4_t con_inputGhostColor = { 0.5f, 0.5f, 0.5f, 1.0f };
 		game::vec4_t con_inputSelectedColor = { 1.0f, 0.8f, 0.3f, 1.0f };
+
+		game::Material* get_white_material()
+		{
+			static auto* const material = game::Material_RegisterHandle("white");
+			return material;
+		}
 
 		void clear()
 		{
@@ -149,13 +153,13 @@ namespace game_console
 			dark_color[2] = color[2] * 0.5f;
 			dark_color[3] = color[3];
 
-			game::R_AddCmdDrawStretchPic(x, y, w, h, 0.0f, 0.0f, 0.0f, 0.0f, color, material_white);
-			game::R_AddCmdDrawStretchPic(x, y, 2.0f, h, 0.0f, 0.0f, 0.0f, 0.0f, dark_color, material_white);
+			game::R_AddCmdDrawStretchPic(x, y, w, h, 0.0f, 0.0f, 0.0f, 0.0f, color, get_white_material());
+			game::R_AddCmdDrawStretchPic(x, y, 2.0f, h, 0.0f, 0.0f, 0.0f, 0.0f, dark_color, get_white_material());
 			game::R_AddCmdDrawStretchPic((x + w) - 2.0f, y, 2.0f, h, 0.0f, 0.0f, 0.0f, 0.0f, dark_color,
-				material_white);
-			game::R_AddCmdDrawStretchPic(x, y, w, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, dark_color, material_white);
+				get_white_material());
+			game::R_AddCmdDrawStretchPic(x, y, w, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, dark_color, get_white_material());
 			game::R_AddCmdDrawStretchPic(x, (y + h) - 2.0f, w, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, dark_color,
-				material_white);
+				get_white_material());
 		}
 
 		void draw_input_box(const int lines, float* color)
@@ -200,7 +204,7 @@ namespace game_console
 			const auto _w = (con.screen_max[0] - con.screen_min[0]) - ((con.globals.x - 6.0f) - con.screen_min[0]) - 8.0f;
 
 			game::R_AddCmdDrawStretchPic(con.globals.x - 2.0f, _y, _w, con.globals.font_height, 0.0f, 0.0f, 0.0f, 0.0f,
-				color_highlight, material_white);
+				color_highlight, get_white_material());
 		}
 
 		float* get_match_color(const autocomplete::match& match)
@@ -467,7 +471,7 @@ namespace game_console
 				const auto width = (con.screen_max[0] - con.screen_min[0]) - 12.0f;
 				const auto height = ((con.screen_max[1] - con.screen_min[1]) - 32.0f) - 12.0f;
 
-				game::R_AddCmdDrawText(branding::version_buffer, 0x7FFFFFFF, console_font, x,
+				game::R_AddCmdDrawText(game::com_buildVersion, 0x7FFFFFFF, console_font, x,
 					((height - 16.0f) + y) + console_font->pixelHeight, 1.0f, 1.0f, 0.0f, color_title, 0);
 
 				draw_output_scrollbar(x, y, width, height, output);

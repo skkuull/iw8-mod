@@ -105,7 +105,11 @@ namespace scheduler
 		void server_frame_stub()
 		{
 			utils::hook::invoke<void>(0x140FF8420);
+
+			auto*& active_statics = game::BgStatic_GetActiveStatics();
+			auto* const previous_statics = active_statics;
 			execute(pipeline::server);
+			active_statics = previous_statics;
 		}
 
 		void* main_frame_stub()

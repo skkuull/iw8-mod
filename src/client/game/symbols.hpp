@@ -280,6 +280,7 @@ namespace game
 	WEAK symbol<void(unsigned short nodeIndex, int value)> LUI_Model_SetInt{ 0x141B0E150 };
 	WEAK symbol<void(unsigned short nodeIndex, const char* value)> LUI_Model_SetString{ 0x141B0E280 };
 	WEAK symbol<const char*(const char* mapName)> UI_GetMapDisplayName{ 0x141B9D370 };
+	WEAK symbol<const char*(const char* gameType)> UI_GetGameTypeDisplayName{ 0x141B9D2B0 };
 	WEAK symbol<void(int localClientNum, const char* menuName, int immediate)> LUI_CloseMenu{ 0x141B9BD50 };
 	WEAK symbol<void(int localClientNum, const char* menuName, int isPopup, int isModal, int isExclusive)> LUI_OpenMenu{ 0x141B9BDB0 };
 	WEAK symbol<void(const char* key, bool value, uintptr_t luaVM)> LUI_SetTableBool{ 0x1419CE460 };
@@ -324,6 +325,11 @@ namespace game
 	WEAK symbol<bool(const SessionData* session)> Session_IsValid{ 0x141392010 };
 	WEAK symbol<void(int localClientNum, XSESSION_INFO* session, const char* mapname, const char* gametype)> CL_MainMP_ConnectAndPreloadMap{ 0x1415E7290 };
 	WEAK symbol<void()> Cbuf_AddServerText_f{ 0x141295ED0 };
+	WEAK symbol<void(int localClientNum, const char* string)> CL_ForwardCommandToServer{ 0x1415C3010 };
+	WEAK symbol<const char* (int keynum)> Key_KeynumToString{ 0x1410C9490 };
+	WEAK symbol<void(gentity_s* ent, SayModes mode, int arg0)> G_CmdsMP_Say{ 0x14120C570 };
+	WEAK symbol<const char* (int start)> ConcatArgs{ 0x14120AC40 };
+	WEAK symbol<void(svscmd_type type, const char* cmd)> SV_Game_BroadcastServerCommand{ 0x141377270 };
 	WEAK symbol<int(const char* gametype)> get_max_agents{ 0x1413359F0 };
 	WEAK symbol<const char* ()> get_documents_folder{ 0x1413F5300 };
 	WEAK symbol<void(PartyData* party, bool skipStartCountdown)> PartyHost_RequestStartMatch{ 0x14119CFA0 };
@@ -378,6 +384,8 @@ namespace game
 	WEAK symbol<gentity_s*> g_entities{ 0x14BC20F00 };
 
 	WEAK symbol<SvClient*> ms_clients{ 0x14E17F690 };
+	WEAK symbol<unsigned int> TlsIndex{ 0x152EC2E10 };
+	WEAK symbol<CL_KeyBindings> cl_keyBindings{ 0x14EEA61F0 };
 
 	WEAK symbol<WeaponDef*> bg_weaponDefs{ 0x14C6ED9A0 };
 
@@ -385,6 +393,10 @@ namespace game
 	WEAK symbol<SOCKET> ip_socket{ 0x144617FC0 };
 	WEAK symbol<int> sv_serverId_value{ 0x14E17FDC8 };
 	WEAK symbol<SvClientMP*> svs_clients{ 0x14E17F690 };
+
+	WEAK symbol<char> com_buildVersion{ 0x1445ACE80 };
+	WEAK symbol<clientUIActive_t> clientUIActives{ 0x14EEF1280 };
+	WEAK symbol<ClActiveClientMP*> ms_activeClients{ 0x14EE854F8 };
 
 	WEAK symbol<int> BattleNet_SignInState{ 0x14E5C0730 };
 

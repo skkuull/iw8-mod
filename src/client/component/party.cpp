@@ -6,6 +6,7 @@
 #include "game/game.hpp"
 
 #include "game/engine/qcommon/com_frontend_scene.hpp"
+#include "game/engine/server/sv_client.hpp"
 
 #include "command.hpp"
 #include "console.hpp"
@@ -26,7 +27,9 @@ namespace party
 		utils::hook::detour party_host_start_match_hook;
 
 		connection_state server_connection_state{};
+		std::optional<discord_information> server_discord_info{};
 		std::atomic_bool start_pending{};
+		game::dvar_t* sv_say_name{};
 
 		std::string get_dvar_string(const char* name)
 		{
@@ -201,6 +204,58 @@ namespace party
 			}, scheduler::pipeline::server);
 		}
 
+		std::string get_say_prefix()
+		{
+			return sv_say_name->current.string + ": "s;
+		}
+
+		void send_chat_message(const int client_num, const std::string& message)
+		{
+			scheduler::once([client_num, message]()
+			{
+				engine::server::sv_client::SV_Game_SendServerCommand(client_num, game::SV_CMD_CAN_IGNORE,
+					utils::string::va("%c \"\x15%s\"", 'T', message.data()));
+			}, scheduler::pipeline::server);
+		}
+
+		void say_to_all(const std::string& message)
+		{
+			if (!game::SV_Loaded() || game::Com_FrontEnd_IsInFrontEnd())
+			{
+				console::info("Server is not running\n");
+				return;
+			}
+
+			send_chat_message(-1, message);
+			console::info("%s\n", message.data());
+		}
+
+		void say_to_client(const char* client, const std::string& message)
+		{
+			if (!game::SV_Loaded() || game::Com_FrontEnd_IsInFrontEnd())
+			{
+				console::info("Server is not running\n");
+				return;
+			}
+
+			const auto client_num = std::atoi(client);
+			if (client_num < 0 || static_cast<unsigned int>(client_num) >= *game::svs_numclients)
+			{
+				console::info("No client %s\n", client);
+				return;
+			}
+
+			const auto& ent = (*game::g_entities)[client_num];
+			if (!ent.client || ent.client->sess.connected == game::CON_DISCONNECTED)
+			{
+				console::info("No client %i\n", client_num);
+				return;
+			}
+
+			send_chat_message(client_num, message);
+			console::info("-> %s (%i): %s\n", ent.client->sess.name, client_num, message.data());
+		}
+
 		void connect_after_level_preload(const game::XSESSION_INFO& session, const std::string& mapname, const std::string& gametype)
 		{
 			console::info("Loading %s...\n", mapname.data());
@@ -324,6 +379,11 @@ namespace party
 	connection_state* get_server_connection_state()
 	{
 		return &server_connection_state;
+	}
+
+	std::optional<discord_information> get_server_discord_info()
+	{
+		return server_discord_info;
 	}
 
 	void start_map(const std::string& mapname, const bool dev)
@@ -549,6 +609,62 @@ namespace party
 				kick_client(client_num, reason);
 			});
 
+			scheduler::once([]()
+			{
+				sv_say_name = game::Dvar_RegisterString("sv_sayName", "console", game::DVAR_FLAG_NONE, "Name that say and tell use");
+			}, scheduler::pipeline::main);
+
+			command::add("tell", [](const command::params& params)
+			{
+				if (params.size() < 3)
+				{
+					console::info("usage: tell <num> <message>\n");
+					return;
+				}
+
+				say_to_client(params.get(1), get_say_prefix() + params.join(2));
+			});
+
+			command::add("tellraw", [](const command::params& params)
+			{
+				if (params.size() < 3)
+				{
+					console::info("usage: tellraw <num> <message>\n");
+					return;
+				}
+
+				say_to_client(params.get(1), params.join(2));
+			});
+
+			command::add("say", [](const command::params& params)
+			{
+				if (params.size() < 2)
+				{
+					console::info("usage: say <message>\n");
+					return;
+				}
+
+				if (!game::SV_Loaded())
+				{
+					const auto message = utils::string::va("say \"%s\"", params.join(1).data());
+					game::CL_ForwardCommandToServer(0, message);
+					return;
+				}
+
+				say_to_all(get_say_prefix() + params.join(1));
+			});
+
+			command::add("sayraw", [](const command::params& params)
+			{
+				if (params.size() < 2)
+				{
+					console::info("usage: sayraw <message>\n");
+					return;
+				}
+
+				say_to_all(params.join(1));
+			});
+
 			command::add("connect", [](const command::params& argument)
 			{
 				if (argument.size() != 2)
@@ -610,6 +726,8 @@ namespace party
 				info.set("isPrivate", get_dvar_string("g_password").empty() ? "0" : "1");
 				info.set("fs_game", get_dvar_string("fs_game"));
 				info.set("sv_motd", get_dvar_string("sv_motd"));
+				info.set("sv_discordImageUrl", get_dvar_string("sv_discordImageUrl"));
+				info.set("sv_discordImageText", get_dvar_string("sv_discordImageText"));
 				info.set("sv_maxclients", utils::string::va("%i", *game::svs_numclients));
 				info.set("protocol", utils::string::va("%i", PROTOCOL));
 				info.set("playmode", utils::string::va("%i", game::Com_GameMode_GetActiveGameMode()));
@@ -696,6 +814,19 @@ namespace party
 				}
 
 				set_first_local_address(&session, target);
+
+				server_connection_state.max_clients = sv_maxclients;
+				server_connection_state.hostname = info.get("hostname");
+
+				discord_information discord_info{};
+				discord_info.image = info.get("sv_discordImageUrl");
+				discord_info.image_text = info.get("sv_discordImageText");
+
+				server_discord_info.reset();
+				if (!discord_info.image.empty() || !discord_info.image_text.empty())
+				{
+					server_discord_info.emplace(discord_info);
+				}
 
 				const auto private_match = std::atoi(info.get("privatematch").data()) != 0;
 

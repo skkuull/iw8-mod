@@ -16,7 +16,8 @@ namespace engine::server::sv_client
     {
         if (clientNum == -1)
         {
-            utils::hook::invoke<game::SvClient>(0x141377270, type, text);
+            game::SV_Game_BroadcastServerCommand(type, text);
+            return;
         }
 
         game::ms_clients[clientNum]->__vftable.SendServerCommand(type, text);

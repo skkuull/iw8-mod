@@ -335,6 +335,50 @@ namespace game
 		GAME_MODE_CP = 0x3,
 	};
 
+	enum connstate_t : std::uint32_t
+	{
+		CA_DISCONNECTED = 0x0,
+		CA_CONNECTING = 0x1,
+		CA_CHALLENGING = 0x2,
+		CA_CONNECTED = 0x3,
+		CA_SENDINGSTATS = 0x4,
+		CA_REQUESTING_MATCH_RULES = 0x5,
+		CA_STARTING = 0x6,
+		CA_LOADING = 0x7,
+		CA_PRIMED = 0x8,
+		CA_ACTIVE = 0x9,
+		CA_MAP_RESTART = 0xA,
+	};
+
+	struct clientUIActive_t
+	{
+		char __pad0[4];
+		int keyCatchers;
+		connstate_t connectionState;
+		char __pad1[24];
+		unsigned char frontEndSceneState[1];
+		bool cgameInitialized;
+		char __pad2[402];
+	};
+	assert_sizeof(clientUIActive_t, 0x1B8);
+	assert_offsetof(clientUIActive_t, keyCatchers, 0x4);
+	assert_offsetof(clientUIActive_t, connectionState, 0x8);
+	assert_offsetof(clientUIActive_t, frontEndSceneState, 0x24);
+	assert_offsetof(clientUIActive_t, cgameInitialized, 0x25);
+
+	struct ClActiveClientMP
+	{
+		char __pad0[0x25688];
+		struct
+		{
+			unsigned char state[1];
+			char __pad0[39];
+			unsigned int numClients;
+		} snap;
+	};
+	assert_offsetof(ClActiveClientMP, snap.state, 0x25688);
+	assert_offsetof(ClActiveClientMP, snap.numClients, 0x256B0);
+
 	enum Com_GameMode_Feature : std::int32_t
 	{
 		FEATURE_GRAVITY = 33,
@@ -808,6 +852,47 @@ namespace game
 		K_LAST_KEY = 0xDE,
 	};
 
+	enum InputContext : std::uint8_t
+	{
+		INPUT_CONTEXT_BIND_COMMAND = 2,
+		INPUT_CONTEXT_COUNT = 15,
+	};
+
+	enum Bind : std::uint8_t
+	{
+		BIND_VOID = 0x0,
+		BIND_CHATMODEPUBLIC = 0x77,
+		BIND_CHATMODETEAM = 0x78,
+		BIND_CHATMODELASTUSED = 0x79,
+	};
+
+	struct CL_KeyBind
+	{
+		Bind action;
+		std::uint8_t slot;
+	};
+	assert_sizeof(CL_KeyBind, 0x2);
+
+	struct CL_KeyBindings
+	{
+		struct ActionData
+		{
+			std::uint8_t slotData[2];
+			std::uint8_t inherit;
+		};
+
+		struct ContextData
+		{
+			ActionData actionData[255];
+			CL_KeyBind keyBinds[222];
+		};
+
+		ContextData m_contextData[INPUT_CONTEXT_COUNT];
+	};
+	assert_sizeof(CL_KeyBindings::ContextData, 0x4B9);
+	assert_offsetof(CL_KeyBindings::ContextData, keyBinds, 0x2FD);
+	assert_sizeof(CL_KeyBindings, 0x46D7);
+
 	struct KeyState
 	{
 		const char* bindingCheat;
@@ -1198,21 +1283,25 @@ namespace game
 	{
 		int clientIndex;
 		team_t team;
-		char __pad[116];
+		char __pad[108];
 		char name[36];
-		char __pad1[484];
+		char __pad1[492];
 	}; static_assert(sizeof(clientState_t) == 644);
+	assert_offsetof(clientState_t, team, 0x4);
+	assert_offsetof(clientState_t, name, 0x74);
 
 	struct clientSession_t
 	{
 		clientConnected_t connected;
 		sessionState_t sessionState;
-		char __pad0[588];
+		char __pad0[572];
 		char name[36];
-		char __pad1[36];
+		char __pad1[28];
 		clientState_t cs;
-		char __pad2[1112];
+		char __pad2[1136];
 	}; static_assert(sizeof(clientSession_t) == 2424);
+	assert_offsetof(clientSession_t, name, 0x244);
+	assert_offsetof(clientSession_t, cs, 0x284);
 
 	struct gclient_s
 	{
@@ -1275,6 +1364,22 @@ namespace game
 		SV_CMD_NONE = 0x0,
 		SV_CMD_CAN_IGNORE = 0x1,
 		SV_CMD_RELIABLE = 0x2,
+	};
+
+	struct BgStatic;
+
+	struct GameThreadLocalData
+	{
+		char __pad0[0x10];
+		BgStatic* activeStatics;
+	};
+	assert_offsetof(GameThreadLocalData, activeStatics, 0x10);
+
+	enum SayModes : std::int32_t
+	{
+		SAY_ALL = 0x0,
+		SAY_TEAM = 0x1,
+		SAY_TELL = 0x2,
 	};
 
 	enum SvClientConnectionState : __int8

@@ -10,7 +10,6 @@
 namespace dvars
 {
 	game::dvar_t* branding = nullptr;
-	game::dvar_t* branding_dev = nullptr;
 	game::dvar_t* lui_debug = nullptr;
 	game::dvar_t* r_fullbright = nullptr;
 	game::dvar_t* player_sustainAmmo = nullptr;
