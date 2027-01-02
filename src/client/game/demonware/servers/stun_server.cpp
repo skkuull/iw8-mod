@@ -4,7 +4,6 @@
 #include "stun_server.hpp"
 
 #include "../byte_buffer.hpp"
-#include "../trace.hpp"
 
 namespace demonware
 {
@@ -54,7 +53,6 @@ namespace demonware
 		byte_buffer buffer(packet);
 		buffer.set_use_data_types(false);
 		if (!buffer.read_ubyte(&type) || !buffer.read_uint16(&protocol)) return {};
-		trace_service(0, type, packet.size(), ("stun-v" + std::to_string(protocol)).c_str());
 		if ((protocol != 2 && protocol != 3) || (type != 30 && type != 20)) return {};
 		const auto ip = client.sin_addr.s_addr;
 		const auto port = ntohs(client.sin_port);

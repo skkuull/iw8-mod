@@ -166,8 +166,6 @@ namespace demonware
 			byte_buffer buffer(data);
 			uint8_t task{};
 			buffer.read_ubyte(&task);
-			capture_service_request(id, task, data);
-			trace_service(id, task, data.size(), "missing-service");
 			console::demonware("[lobby] no service '%u' (task %u)\n", id, task);
 			this->create_reply(task, game::demonware::BD_SERVICE_NOT_AVAILABLE).send();
 			return;

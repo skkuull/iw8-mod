@@ -16,35 +16,6 @@ namespace demonware
 		}
 	};
 
-	class bdDataCenterPreferences final : public bdTaskResult
-	{
-	public:
-		std::vector<std::string> datacenters;
-
-		explicit bdDataCenterPreferences(std::vector<std::string> names) : datacenters(std::move(names)) {}
-
-		void serialize(byte_buffer* buffer) override
-		{
-			if (datacenters.size() > 64) throw std::runtime_error("Too many datacenter preferences");
-			unsigned bytes{};
-			for (const auto& name : datacenters)
-			{
-				if (name.empty() || name.size() >= 64 || name.find('\0') != std::string::npos)
-					throw std::runtime_error("Invalid datacenter name");
-				bytes += static_cast<unsigned>(name.size() + 1);
-			}
-			const auto typed = buffer->is_using_data_types();
-			buffer->set_use_data_types(false);
-			buffer->write_ubyte(116); // string array
-			buffer->set_use_data_types(true);
-			buffer->write_uint32(bytes);
-			buffer->set_use_data_types(false);
-			buffer->write_uint32(static_cast<unsigned>(datacenters.size()));
-			for (const auto& name : datacenters) buffer->write_string(name);
-			buffer->set_use_data_types(typed);
-		}
-	};
-
 	class bdFileData final : public bdTaskResult
 	{
 	public:

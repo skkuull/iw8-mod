@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 
 #include <utils/string.hpp>
 
@@ -8,7 +7,6 @@
 #include "component/console.hpp"
 
 #include "servers/service_server.hpp"
-#include "trace.hpp"
 
 namespace demonware
 {
@@ -21,8 +19,6 @@ namespace demonware
 		std::mutex mutex_;
 		uint8_t task_id_;
 		std::map<uint8_t, callback_t> tasks_;
-		std::array<std::uint32_t, 256> task_execution_log_counts_{};
-		std::array<std::uint32_t, 256> missing_task_log_counts_{};
 
 	public:
 		virtual ~service() = default;
@@ -54,76 +50,49 @@ namespace demonware
 			std::lock_guard<std::mutex> _(this->mutex_);
 
 			byte_buffer buffer(data);
-			uint8_t task_id{};
-			if (!buffer.read_ubyte(&task_id))
+			if (!buffer.read_ubyte(&this->task_id_))
 			{
 				console::error("[DW] %s: malformed task header\n", name_.data());
 				server->create_reply(0, game::demonware::BD_PARAM_PARSE_ERROR).send();
 				return;
 			}
 
-			this->task_id_ = task_id;
-			capture_service_request(this->id_, task_id, data);
-			trace_service(this->id_, task_id, data.size(), this->tasks_.contains(task_id) ? "dispatch" : "missing-task");
-
 			const auto& it = this->tasks_.find(this->task_id_);
-
-			if (it != this->tasks_.end())
+			if (it == this->tasks_.end())
 			{
-				constexpr std::uint32_t maximum_task_execution_logs = 32;
-				auto& log_count = this->task_execution_log_counts_[this->task_id_];
-				if (log_count < maximum_task_execution_logs)
-				{
-					printf(
-						"[DW] %s: executing task '%d' (transaction ID: %llu)\n",
-						name_.data(), this->task_id_, service_reply::transaction_id + 1);
-				}
-				else if (log_count == maximum_task_execution_logs)
-				{
-					printf(
-						"[DW] %s: further task '%d' execution logs suppressed\n",
-						name_.data(), this->task_id_);
-				}
-				if (log_count <= maximum_task_execution_logs)
-				{
-					++log_count;
-				}
-
-				try
-				{
-					it->second(server, &buffer);
-				}
-				catch (const std::exception& error)
-				{
-					trace_service(this->id_, task_id, data.size(), error.what());
-					console::error("[DW] %s task %u: %s\n", name_.c_str(), task_id, error.what());
-					auto reply = server->create_reply(task_id, game::demonware::BD_PARAM_PARSE_ERROR);
-					if (this->id_ == 125 || this->id_ == 193 || this->id_ == 194 || this->id_ == 198) reply.send_struct();
-					else reply.send();
-				}
-			}
-			else
-			{
-				constexpr std::uint32_t maximum_missing_task_logs = 8;
-				auto& log_count = this->missing_task_log_counts_[this->task_id_];
-				if (log_count < maximum_missing_task_logs)
-				{
-					console::error("[DW] %s: missing task '%d'\n", name_.data(),
-						this->task_id_);
-				}
-				else if (log_count == maximum_missing_task_logs)
-				{
-					console::error(
-						"[DW] %s: further missing-task '%d' logs suppressed\n",
-						name_.data(), this->task_id_);
-				}
-				if (log_count <= maximum_missing_task_logs)
-				{
-					++log_count;
-				}
-
+				console::error("[DW] %s: missing task '%d'\n", name_.data(), this->task_id_);
 				server->create_reply(this->task_id_, game::demonware::BD_SERVICE_NOT_AVAILABLE).send();
+				return;
 			}
+
+			console::demonware("[DW] %s: executing task '%d' (transaction ID: %llu)\n", name_.data(), this->task_id_, service_reply::transaction_id + 1);
+
+			// the services throw on a request they can't read, which gets an error reply instead of taking down the server thread
+			try
+			{
+				it->second(server, &buffer);
+			}
+			catch (const std::exception& error)
+			{
+				console::error("[DW] %s task %d: %s\n", name_.data(), this->task_id_, error.what());
+
+				auto reply = server->create_reply(this->task_id_, game::demonware::BD_PARAM_PARSE_ERROR);
+				if (this->uses_structured_replies())
+				{
+					reply.send_struct();
+				}
+				else
+				{
+					reply.send();
+				}
+			}
+		}
+
+	private:
+		// bdAchievementsEngine, bdObjectStore, bdABTesting and bdMessaging answer in the structured (protobuf) format
+		bool uses_structured_replies() const
+		{
+			return this->id_ == 125 || this->id_ == 193 || this->id_ == 194 || this->id_ == 198;
 		}
 
 	protected:

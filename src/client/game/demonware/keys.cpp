@@ -6,13 +6,19 @@ namespace demonware
 {
 	std::string expand_key(const std::string& key, const std::string& label, const size_t length)
 	{
-		if (length > 255 * 20) throw std::runtime_error("Invalid key expansion length");
+		if (length > 255 * 20)
+		{
+			throw std::runtime_error("Invalid key expansion length");
+		}
+
+		// HMAC-SHA1 counter mode: block n = HMAC(key, block n-1 + label + n)
 		std::string result, previous;
 		for (uint8_t counter = 1; result.size() < length; ++counter)
 		{
 			previous = utils::cryptography::hmac_sha1::compute(previous + label + std::string(1, static_cast<char>(counter)), key);
 			result += previous;
 		}
+
 		result.resize(length);
 		return result;
 	}
