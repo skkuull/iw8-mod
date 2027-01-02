@@ -25,16 +25,7 @@ namespace demonware
 
 			return result;
 		}
-	}
 
-	const std::string& get_username()
-	{
-		static const std::string username = resolve_username();
-		return username;
-	}
-
-	namespace
-	{
 		uint64_t user_id_override{};
 
 		uint64_t get_legacy_user_id()
@@ -47,6 +38,12 @@ namespace demonware
 		{
 			return utils::properties::get_appdata_path() / "players";
 		}
+	}
+
+	const std::string& get_username()
+	{
+		static const std::string username = resolve_username();
+		return username;
 	}
 
 	void set_user_id(const uint64_t id)
