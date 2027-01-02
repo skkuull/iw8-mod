@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 #include "account.hpp"
 
+#include "component/battlenet.hpp"
+
 #include <utils/cryptography.hpp>
 #include <utils/properties.hpp>
 
@@ -8,29 +10,12 @@ namespace demonware
 {
 	namespace
 	{
-		std::string resolve_username()
-		{
-			char name[64]{};
-			auto length = static_cast<DWORD>(sizeof(name));
-			std::string result = GetUserNameA(name, &length) ? std::string(name) : "Player";
-			if (result.empty())
-			{
-				result = "Player";
-			}
-
-			if (result.size() > 31)
-			{
-				result.resize(31);
-			}
-
-			return result;
-		}
-
 		uint64_t user_id_override{};
 
 		uint64_t get_legacy_user_id()
 		{
-			const auto hash = utils::cryptography::jenkins_one_at_a_time::compute(get_username());
+			// ids used to be the hash of the windows username
+			static const auto hash = utils::cryptography::jenkins_one_at_a_time::compute(battlenet::get_windows_username());
 			return 0x1100000000000000ull | static_cast<uint64_t>(hash);
 		}
 
@@ -38,12 +23,6 @@ namespace demonware
 		{
 			return utils::properties::get_appdata_path() / "players";
 		}
-	}
-
-	const std::string& get_username()
-	{
-		static const std::string username = resolve_username();
-		return username;
 	}
 
 	void set_user_id(const uint64_t id)

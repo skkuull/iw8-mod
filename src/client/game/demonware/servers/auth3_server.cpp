@@ -3,6 +3,7 @@
 #include "../account.hpp"
 #include "../keys.hpp"
 #include "../signing.hpp"
+#include "component/battlenet.hpp"
 #include "component/console.hpp"
 #include <utils/cryptography.hpp>
 #include <charconv>
@@ -70,7 +71,7 @@ namespace demonware
 		ticket.expires = ticket.issued + 0x7530;
 		ticket.license = title;
 		ticket.user = get_user_id();
-		strncpy_s(ticket.username, get_username().data(), _TRUNCATE);
+		strncpy_s(ticket.username, battlenet::get_username().data(), _TRUNCATE);
 		memcpy(ticket.session_key, session_key.data(), session_key.size());
 		// A zero hash-magic field selects direct session-key derivation in the lobby.
 
@@ -106,6 +107,6 @@ namespace demonware
 
 		const std::string response(buffer.GetString(), buffer.GetLength());
 		this->respond(200, response, "application/json", "X-Signature: " + sign_auth_response(response) + "\r\n");
-		console::demonware("[auth3] authenticated %s\n", get_username().data());
+		console::demonware("[auth3] authenticated %s\n", battlenet::get_username().data());
 	}
 }

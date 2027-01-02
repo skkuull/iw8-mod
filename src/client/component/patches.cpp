@@ -97,36 +97,14 @@ namespace patches
 			return db_read_raw_file_hook.invoke<const char*>(filename, buffer, size);
 		}
 
-		std::string get_login_username()
-		{
-			char username[UNLEN + 1];
-			DWORD username_len = UNLEN + 1;
-			if (!GetUserNameA(username, &username_len))
-			{
-				return "UnnamedPlayer";
-			}
-
-			return std::string{ username, username_len - 1 };
-		}
-
 		void com_register_common_dvars_stub()
 		{
-			game::dvar_t* name_dvar = nullptr;
 			game::dvar_t* com_maxfps = nullptr;
-
-			// Register name dvar
-			name_dvar = game::Dvar_RegisterString("name", get_login_username().data(), game::DVAR_FLAG_SAVED, "Player name.");
 
 			// Register com_maxfpx dvar
 			com_maxfps = game::Dvar_RegisterInt("com_maxfps", 0, 0, 1000, game::DVAR_FLAG_SAVED, "Cap frames per second");
 
 			return com_register_common_dvars_hook.invoke<void>();
-		}
-
-		const char* live_get_local_client_name()
-		{
-			static const auto* name = game::Dvar_FindVar("name");
-			return name->current.string;
 		}
 
 		void sv_update_user_info_stub(void* client)
@@ -243,9 +221,6 @@ namespace patches
 			com_error_hook.create(0x1412AB4A0, com_error_stub);
 
 			db_read_raw_file_hook.create(game::DB_ReadRawFile, db_read_raw_file_stub);
-
-			// Get client name from dvar
-			utils::hook::jump(0x1413FD3A0, live_get_local_client_name);
 
 			// Patch game platform
 			sv_update_user_info_hook.create(0x14136D0C0, sv_update_user_info_stub);

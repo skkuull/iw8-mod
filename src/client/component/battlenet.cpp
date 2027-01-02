@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "loader/component_loader.hpp"
 
+#include "battlenet.hpp"
 #include "console.hpp"
 
 #include "game/game.hpp"
@@ -27,9 +28,20 @@ namespace battlenet
 
 	namespace
 	{
+		const game::dvar_t* name_dvar = nullptr;
+
+		void com_register_common_dvars_stub()
+		{
+			// registered here so the saved name is read from the config
+			name_dvar = game::Dvar_RegisterString("name", get_windows_username().data(), game::DVAR_FLAG_SAVED, "Player name.");
+			utils::hook::invoke<void>(0x1412B0CD0); // Com_RegisterCommonDvars
+		}
+
 		const char* bnet_get_username()
 		{
-			return demonware::get_username().data();
+			static thread_local std::string username;
+			username = get_username();
+			return username.data();
 		}
 
 		uint64_t bnet_get_userid()
@@ -172,11 +184,41 @@ namespace battlenet
 		bool OnlineLoot_HasInventory(void* /*OnlineLoot*/, int /*controllerIndex*/) { return true; }
 	}
 
+	std::string get_windows_username()
+	{
+		char name[64]{};
+		auto length = static_cast<DWORD>(sizeof(name));
+		std::string result = GetUserNameA(name, &length) ? name : "";
+		if (result.empty())
+		{
+			result = "Player";
+		}
+
+		result.resize(std::min<size_t>(result.size(), 31));
+		return result;
+	}
+
+	std::string get_username()
+	{
+		if (!name_dvar || !name_dvar->current.string || !*name_dvar->current.string)
+		{
+			return get_windows_username();
+		}
+
+		std::string result = name_dvar->current.string;
+		result.resize(std::min<size_t>(result.size(), 31));
+		return result;
+	}
+
 	class component final : public component_interface
 	{
 	public:
 		void post_unpack() override
 		{
+			// player name
+			utils::hook::call(0x1412AF9FA, com_register_common_dvars_stub);
+			utils::hook::call(0x1412AFDC0, com_register_common_dvars_stub);
+
 			// identity / tokens
 			utils::hook::jump(0x1413FD3A0, Live_GetLocalClientName);
 			utils::hook::jump(0x1420F8BE0, bnet_get_username);   // bdLoginResult::getFirstPartyUsername
