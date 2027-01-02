@@ -12,6 +12,7 @@
 #include "fastfiles.hpp"
 #include "network.hpp"
 #include "scheduler.hpp"
+#include "server_list.hpp"
 
 #include <utils/cryptography.hpp>
 #include <utils/hook.hpp>
@@ -286,6 +287,21 @@ namespace party
 		{
 			const auto& ent = (*game::g_entities)[i];
 			if (ent.client && ent.client->sess.connected != game::CON_DISCONNECTED)
+			{
+				++count;
+			}
+		}
+
+		return count;
+	}
+
+	int get_bot_count()
+	{
+		auto count = 0;
+		for (auto i = 0u; i < *game::svs_numclients; ++i)
+		{
+			const auto& client = game::svs_clients[i];
+			if (client->state != game::CS_FREE && client->testClient != game::TC_NONE)
 			{
 				++count;
 			}
@@ -589,6 +605,11 @@ namespace party
 				info.set("gametype", get_dvar_string("g_gametype"));
 				info.set("mapname", get_dvar_string("mapname"));
 				info.set("clients", utils::string::va("%i", running ? get_client_count() : 0));
+				info.set("bots", utils::string::va("%i", running ? get_bot_count() : 0));
+				info.set("dedicated", utils::string::va("%i", game::environment::is_dedi()));
+				info.set("isPrivate", get_dvar_string("g_password").empty() ? "0" : "1");
+				info.set("fs_game", get_dvar_string("fs_game"));
+				info.set("sv_motd", get_dvar_string("sv_motd"));
 				info.set("sv_maxclients", utils::string::va("%i", *game::svs_numclients));
 				info.set("protocol", utils::string::va("%i", PROTOCOL));
 				info.set("playmode", utils::string::va("%i", game::Com_GameMode_GetActiveGameMode()));
@@ -596,12 +617,14 @@ namespace party
 				info.set("privatematch", utils::string::va("%i", xblive_privatematch->current.enabled));
 				info.set("sessioninfo", session && running ? to_hex(session, sizeof(*session)) : "");
 
-				network::send(target, "infoResponse", info.build(), '\n');
+				const auto checksum_separator = "\\"s;
+				network::send(target, "infoResponse", info.build() + checksum_separator, '\n');
 			});
 
 			network::on("infoResponse", [](const game::netadr_t& target, const std::string_view& data)
 			{
 				const utils::info_string info{ data };
+				server_list::handle_info_response(target, info);
 
 				if (!server_connection_state.hostDefined || server_connection_state.host != target)
 				{

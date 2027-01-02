@@ -22,6 +22,8 @@ namespace network
 		constexpr auto address_type_handle = game::NA_IP;
 		constexpr auto address_type_socket = game::NA_RAW;
 
+		utils::hook::detour sys_verify_packet_checksum_hook;
+
 		std::unordered_map<std::string, callback>& get_callbacks()
 		{
 			static std::unordered_map<std::string, callback> callbacks{};
@@ -68,6 +70,27 @@ namespace network
 			}
 
 			return utils::hook::invoke<bool>(0x1415E8AC0, local_client_num, from, msg, time); // CL_DispatchConnectionlessPacket
+		}
+
+		bool sys_verify_packet_checksum_stub(unsigned char* data, int* size)
+		{
+			const auto received_size = *size;
+			if (sys_verify_packet_checksum_hook.invoke<bool>(data, size))
+			{
+				return true;
+			}
+
+			const auto is_connectionless = received_size > 4 && received_size <= static_cast<int>(max_packet_size)
+				&& *reinterpret_cast<const int*>(data) == -1;
+			if (!is_connectionless)
+			{
+				return false;
+			}
+
+			const auto trailer_size = 3;
+			std::memset(data + received_size, 0, trailer_size);
+			*size = received_size;
+			return true;
 		}
 
 		int get_protocol_version_stub()
@@ -213,6 +236,8 @@ namespace network
 			utils::hook::call(0x1415E12C7, cl_dispatch_connectionless_packet_stub);
 
 			utils::hook::call(0x1413E12F3, open_ip_socket_stub);
+
+			sys_verify_packet_checksum_hook.create(game::Sys_VerifyPacketChecksum, sys_verify_packet_checksum_stub);
 
 			utils::hook::jump(game::GetProtocolVersion, get_protocol_version_stub);
 		}

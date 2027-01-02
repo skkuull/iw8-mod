@@ -50,7 +50,7 @@ namespace fastfiles
 		volatile int last_asset_type = -1;
 		volatile int pending_asset_type = -1;
 
-		void db_try_load_x_file_internal_stub(const char* const zone_name, const char* const parent_zone_name, const unsigned int zone_flags, const bool is_base_map, const bool process_pre_loaded_zone, const bool was_paused, const int failure_mode)
+		bool db_try_load_x_file_internal_stub(const char* const zone_name, const char* const parent_zone_name, const unsigned int zone_flags, const bool is_base_map, const bool process_pre_loaded_zone, const bool was_paused, const int failure_mode)
 		{
 			strncpy_s(last_zone_name, zone_name, _TRUNCATE);
 
@@ -60,8 +60,9 @@ namespace fastfiles
 			});
 
 			optimization::begin_zone_load(zone_name);
-			db_try_load_x_file_internal_hook.invoke<void>(zone_name, parent_zone_name, zone_flags, is_base_map, process_pre_loaded_zone, was_paused, failure_mode);
+			const auto loaded = db_try_load_x_file_internal_hook.invoke<bool>(zone_name, parent_zone_name, zone_flags, is_base_map, process_pre_loaded_zone, was_paused, failure_mode);
 			optimization::end_zone_load(zone_name);
+			return loaded;
 		}
 
 		void db_init_load_x_file_stub(const char* name, std::uint64_t offset)

@@ -236,6 +236,7 @@ namespace game
 	// NET_*
 	WEAK symbol<void(netadr_t*, sockaddr*)> NetadrToSockadr{ 0x1413E1350 };
 	WEAK symbol<void(netsrc_t a1, netadr_t* a2, const char* a3)> NET_OutOfBandPrint{ 0x1412BB450 };
+	WEAK symbol<bool(const unsigned char* data, int* size)> Sys_VerifyPacketChecksum{ 0x1413E1920 };
 	WEAK symbol<int(netsrc_t sock, int length, const void* data, const netadr_t* to, const unsigned int flags, NetPingInfo* info)> Sys_SendPacket{ 0x1413E16C0 };
 	WEAK symbol<int(netsrc_t sock, int length, const void* data, const netadr_t* to, const unsigned int flags, NetPingInfo* info)> NET_SendPacket{ 0x1412BB490 };
 	WEAK symbol<const char*(netadr_t a)> NET_AdrToString{ 0x1412BAEF0 };
@@ -251,6 +252,10 @@ namespace game
 	WEAK symbol<const char*(uintptr_t, int, size_t*)> lua_tolstring{ 0x142084950 };
 	WEAK symbol<void(uintptr_t, int, const char*)> lua_getfield{ 0x1420836E0 };
 	WEAK symbol<void(uintptr_t, int)> lua_remove{ 0x142084420 };
+	WEAK symbol<void(uintptr_t, int, const char*)> lua_setfield{ 0x142084510 };
+	WEAK symbol<void(uintptr_t, int)> lua_settop{ 0x142084790 };
+	WEAK symbol<int(uintptr_t)> lua_gettop{ 0x1420838B0 };
+	WEAK symbol<int(uintptr_t, const char* buffer, size_t size, const char* name)> luaL_loadbuffer{ 0x14208A180 };
 	WEAK symbol<void(uintptr_t, const char*)> lua_pushstring{ 0x142084120 };
 	WEAK symbol<void(uintptr_t, __int64)> lua_pushinteger{ 0x142083FE0 };
 	WEAK symbol<int(uintptr_t, int, int)> LuaShared_PCall{ 0x1419B7570 };
@@ -266,6 +271,15 @@ namespace game
 	WEAK symbol<void(int localClientNum)> LUI_CoD_CLoseAll{ 0x1419CF1D0 };
 	WEAK symbol<void(const char*, uintptr_t)> LUI_BeginTable{ 0x1419BCF00 };
 	WEAK symbol<void(bool frontend, bool errorRecovery)> LUI_CoD_Init{ 0x1419D1E70 };
+	WEAK symbol<bool()> LUI_LoadLUIInitFile{ 0x1419BEEA0 };
+	WEAK symbol<int(uintptr_t lua_State)> LUI_CoD_LuaCall_RefreshServerList{ 0x1419E1490 };
+	WEAK symbol<int(uintptr_t lua_State)> LUI_CoD_LuaCall_CreateServersDataModels{ 0x1419E17F0 };
+	WEAK symbol<int(uintptr_t lua_State)> LUI_CoD_LuaCall_JoinServer{ 0x1419E19D0 };
+	WEAK symbol<unsigned short()> LUI_Model_GetGlobalModel{ 0x141B0D520 };
+	WEAK symbol<unsigned short(unsigned short parentNodeIndex, const char* path)> LUI_Model_CreateModelFromPath{ 0x141B0D390 };
+	WEAK symbol<void(unsigned short nodeIndex, int value)> LUI_Model_SetInt{ 0x141B0E150 };
+	WEAK symbol<void(unsigned short nodeIndex, const char* value)> LUI_Model_SetString{ 0x141B0E280 };
+	WEAK symbol<const char*(const char* mapName)> UI_GetMapDisplayName{ 0x141B9D370 };
 	WEAK symbol<void(int localClientNum, const char* menuName, int immediate)> LUI_CloseMenu{ 0x141B9BD50 };
 	WEAK symbol<void(int localClientNum, const char* menuName, int isPopup, int isModal, int isExclusive)> LUI_OpenMenu{ 0x141B9BDB0 };
 	WEAK symbol<void(const char* key, bool value, uintptr_t luaVM)> LUI_SetTableBool{ 0x1419CE460 };

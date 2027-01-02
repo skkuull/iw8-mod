@@ -12,6 +12,7 @@ namespace party
 
 	bool is_server_running();
 	int get_client_count();
+	int get_bot_count();
 	std::string clean_name(const char* name);
 
 	void start_map(const std::string& mapname, bool dev = false);

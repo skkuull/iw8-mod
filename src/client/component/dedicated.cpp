@@ -9,6 +9,7 @@
 #include "network.hpp"
 #include "party.hpp"
 #include "scheduler.hpp"
+#include "server_list.hpp"
 
 #include <utils/hook.hpp>
 #include <utils/string.hpp>
@@ -67,6 +68,27 @@ namespace dedicated
 			return (game::Live_SyncOnlineDataFlags(0) & ~client_only_fences) == 0;
 		}
 
+		void send_heartbeat()
+		{
+			static const auto* sv_lanOnly = game::Dvar_FindVar("sv_lanOnly");
+			if (sv_lanOnly->current.enabled)
+			{
+				return;
+			}
+
+			server_list::request_master_server([](const game::netadr_t& address)
+			{
+				network::send(address, "heartbeat", "IW8");
+			});
+		}
+
+		void start_heartbeat()
+		{
+			scheduler::once(send_heartbeat, scheduler::pipeline::main);
+			scheduler::loop(send_heartbeat, scheduler::pipeline::main, 1min);
+			command::add("heartbeat", send_heartbeat);
+		}
+
 		void start_server()
 		{
 			command::execute("exec default_mp.cfg", true);
@@ -77,6 +99,8 @@ namespace dedicated
 
 			game::Cmd_RemoveCommand("disconnect");
 			game::Com_AddStartupCommands();
+
+			start_heartbeat();
 		}
 
 		void com_add_startup_commands_stub()
@@ -295,6 +319,7 @@ namespace dedicated
 				game::Dvar_RegisterBool("dedicated", true, game::DVAR_FLAG_READ, "Dedicated server");
 				game::Dvar_RegisterBool("sv_lanOnly", true, game::DVAR_FLAG_NONE, "Don't send heartbeat");
 				game::Dvar_RegisterString("sv_hostname", "IW8-Mod Default Server", game::DVAR_FLAG_REPLICATED, "Host name of the server");
+				game::Dvar_RegisterString("sv_motd", "", game::DVAR_FLAG_NONE, "Description in the server browser");
 				game::Com_GameMode_SetDesiredGameMode(game::GAME_MODE_MP);
 			}, scheduler::pipeline::main);
 
