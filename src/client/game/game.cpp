@@ -3,6 +3,7 @@
 #include "loader/component_loader.hpp"
 #include "game.hpp"
 
+#include <utils/flags.hpp>
 #include <utils/hook.hpp>
 #include <utils/string.hpp>
 #include "component/console.hpp"
@@ -52,8 +53,8 @@ namespace game
 	{
 		bool is_dedi()
 		{
-			// TODO: there is no dedicated server support yet
-			return false;
+			static const auto dedicated = utils::flags::has_flag("dedicated");
+			return dedicated;
 		}
 	}
 

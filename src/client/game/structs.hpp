@@ -418,6 +418,46 @@ namespace game
 		vec2_t subScreenLeft;
 	};
 
+	struct GfxShaderBufferView
+	{
+		ID3D12Resource* resource;
+		unsigned int view;
+	}; assert_sizeof(GfxShaderBufferView, 0x10);
+
+	struct GfxShaderBufferRWView
+	{
+		ID3D12Resource* rwResource;
+		ID3D12Resource* rwCounterResource;
+		unsigned int rwView;
+		unsigned int rwCounterView;
+		char __pad0[0x8];
+	}; assert_sizeof(GfxShaderBufferRWView, 0x20);
+
+	enum GfxWrappedBufferDataFlags : std::uint8_t
+	{
+		GFX_BUFFER_DATA_ALLOCATED = 0x1,
+		GFX_BUFFER_DATA_MAPPED = 0x2,
+	};
+
+	struct GfxWrappedBuffer
+	{
+		ID3D12Resource* buffer;
+		char __pad0[0x18];
+		GfxShaderBufferView view;
+		void* data;
+		std::uint8_t dataFlags;
+		char __pad1[0x7];
+	};
+	assert_offsetof(GfxWrappedBuffer, view, 0x20);
+	assert_offsetof(GfxWrappedBuffer, data, 0x30);
+	assert_offsetof(GfxWrappedBuffer, dataFlags, 0x38);
+	assert_sizeof(GfxWrappedBuffer, 0x40);
+
+	struct GfxWrappedRWBuffer : GfxWrappedBuffer
+	{
+		GfxShaderBufferRWView rwView;
+	}; assert_sizeof(GfxWrappedRWBuffer, 0x60);
+
 	enum DvarSetSource : std::uint32_t
 	{
 		DVAR_SOURCE_INTERNAL = 0x0,
@@ -1247,12 +1287,44 @@ namespace game
 		CS_ACTIVE = 0x5,
 	};
 
-	struct custom_one
+	enum TestClientType : int
 	{
-		char __pad0[8];
+		TC_NONE = 0x0,
+		TC_TEST_CLIENT = 0x1,
+		TC_BOT = 0x2,
+		TC_COUNT = 0x3,
+	};
+
+	struct NetConnection
+	{
+		char __pad0[0x20];
+	};
+
+	struct SvClientMP
+	{
+		char __pad0[0x8];
 		SvClientConnectionState state;
-		char __pad1[321192 - 9];
-	}; static_assert(sizeof(custom_one) == 321192);
+		char __pad1[0x52B];
+		char name[36];
+		char __pad2[0x2E5E8];
+		NetConnection clientConnection;
+		char __pad3[0x137C];
+		int ping;
+		char __pad4[0x47E4];
+		char playerGuid[21];
+		unsigned int scriptId;
+		int bIsSplitscreenClient;
+		TestClientType testClient;
+		char __pad5[0x19FC0];
+	};
+	assert_offsetof(SvClientMP, state, 0x8);
+	assert_offsetof(SvClientMP, name, 0x534);
+	assert_offsetof(SvClientMP, clientConnection, 0x2EB40);
+	assert_offsetof(SvClientMP, ping, 0x2FEDC);
+	assert_offsetof(SvClientMP, playerGuid, 0x346C4);
+	assert_offsetof(SvClientMP, scriptId, 0x346DC);
+	assert_offsetof(SvClientMP, testClient, 0x346E4);
+	assert_sizeof(SvClientMP, 0x4E6A8);
 
 	struct usercmd_s
 	{

@@ -486,6 +486,13 @@ namespace demonware
 			port = previous;
 			return result;
 		}
+
+		int discard_event_log(void* task, const void*, unsigned int, unsigned int, const void*)
+		{
+			constexpr auto event_log_sent = 1;
+			utils::hook::invoke<void>(0x1412A9F50, task);
+			return event_log_sent;
+		}
 	}
 
 	class component final : public component_interface
@@ -537,6 +544,8 @@ namespace demonware
 			utils::hook::jump(0x14212B110, get_auth_port);
 			utils::hook::jump(0x14212B210, get_lobby_address);
 			utils::hook::jump(0x14212B220, get_lobby_port);
+
+			utils::hook::call(0x1413D0CD5, discard_event_log);
 
 			stun_endpoint.start();
 			net_start_hook.create(0x14217B560, net_start_stub);

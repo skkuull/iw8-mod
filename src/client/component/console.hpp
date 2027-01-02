@@ -6,6 +6,7 @@
 namespace console
 {
 	void init();
+	void set_title(const std::string& title);
 	DWORD WINAPI Sys_CreateConsole(LPVOID lp);
 
 	enum console_type
@@ -23,6 +24,7 @@ namespace console
 	};
 
 	void print(int type, const char* fmt, ...);
+	void print_engine_output(const std::string& text);
 
 	template <typename... Args>
 	void error(const char* fmt, Args&&... args)

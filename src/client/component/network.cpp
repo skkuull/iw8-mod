@@ -68,6 +68,11 @@ namespace network
 
 			return utils::hook::invoke<bool>(0x1415E8AC0, local_client_num, from, msg, time); // CL_DispatchConnectionlessPacket
 		}
+
+		int get_protocol_version_stub()
+		{
+			return PROTOCOL;
+		}
 	}
 
 	void on(const std::string& command, const callback& callback)
@@ -87,6 +92,12 @@ namespace network
 
 	void send_data(const game::netadr_t& address, const std::string& data)
 	{
+		if (data.size() > max_packet_size)
+		{
+			console::error("[network] packet of %zu bytes is too large\n", data.size());
+			return;
+		}
+
 		auto target = address;
 		if (is_ip_address(target))
 		{
@@ -184,6 +195,8 @@ namespace network
 		{
 			// intercept connectionless packet handling
 			utils::hook::call(0x1415E12C7, cl_dispatch_connectionless_packet_stub);
+
+			utils::hook::jump(game::GetProtocolVersion, get_protocol_version_stub);
 		}
 	};
 }

@@ -71,14 +71,16 @@ namespace engine::qcommon::cmd
                     {
                         func->function();
                     }
+
+                    game::SV_Cmd_EndTokenizedString();
                     return;
                 }
 
                 current = &func->next;
             }
-
-            game::SV_Cmd_EndTokenizedString();
         }
+
+        game::SV_Cmd_EndTokenizedString();
     }
 
     void Cmd_ExecuteSingleCommand(int localClientNum, int controllerIndex, const char* text)
@@ -119,6 +121,8 @@ namespace engine::qcommon::cmd
                             v11();
                         }
                     }
+
+                    game::Cmd_EndTokenizedString();
                     return;
                 }
 

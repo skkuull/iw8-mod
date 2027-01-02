@@ -43,6 +43,11 @@ namespace intro
 	public:
 		void post_unpack() override
 		{
+			if (game::environment::is_dedi())
+			{
+				return;
+			}
+
 			cinematic_start_playback_hook.create(0x1418E1B40, cinematic_start_playback_stub);
 		}
 	};

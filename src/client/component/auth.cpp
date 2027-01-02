@@ -4,9 +4,13 @@
 
 #include "command.hpp"
 #include "console.hpp"
+#include "network.hpp"
+#include "scheduler.hpp"
 
 #include "game/demonware/account.hpp"
 
+#include <utils/hook.hpp>
+#include <utils/info_string.hpp>
 #include <utils/string.hpp>
 #include <utils/smbios.hpp>
 #include <utils/cryptography.hpp>
@@ -187,62 +191,24 @@ namespace auth
 		}
 	}
 
-	/*
 	namespace
 	{
-		bool send_connect_data(game::netsrc_t sock, game::netadr_s* adr, const char* format, const int len)
+		constexpr auto invalid_address_handle = std::numeric_limits<unsigned int>::max();
+
+		std::string get_password()
 		{
-			std::string connect_string(format, len);
-			game::SV_Cmd_TokenizeString(connect_string.data());
-			const auto _0 = gsl::finally([]()
-			{
-				game::SV_Cmd_EndTokenizedString();
-			});
-
-			const command::params_sv params;
-			if (params.size() < 3)
-			{
-				return false;
-			}
-
-			utils::info_string info_string{ std::string{params[2]} };
-
-			game::dvar_t* password = game::Dvar_FindVar("password");
-			info_string.set("password", password && password->current.string && password->current.string[0] != '\0' ? 
-				password->current.string : "0");
-
-			auto clanAbbrev = game::GamerProfile_GetClanName(0);
-			if (clanAbbrev && *clanAbbrev)
-			{
-				info_string.set("clanAbbrev", clanAbbrev);
-			}
-
-			connect_string.clear();
-			connect_string.append(params[0]);
-			connect_string.append(" ");
-			connect_string.append(params[1]);
-			connect_string.append(" ");
-			connect_string.append("\"" + info_string.build() + "\"");
-
-			std::string packet_data = "\xFF\xFF\xFF\xFF";
-			packet_data.append(connect_string);
-			network::send_data(*adr, packet_data);
-			return true;
+			const auto* password = game::Dvar_FindVar("password");
+			return password && password->current.string && *password->current.string ? password->current.string : "0";
 		}
 
-		void direct_connect(game::netadr_s* from, game::msg_t* msg)
+		void add_password_to_userinfo_stub(char* info, const char* key, const char* value)
 		{
-			const auto offset = 4;
+			game::Info_SetValueForKey(info, "password", get_password().data());
+			game::Info_SetValueForKey(info, key, value);
+		}
 
-			if (msg->cursize < offset)
-			{
-				network::send(*from, "error", "Invalid connect data!", '\n');
-				return;
-			}
-
-			game::SV_Cmd_EndTokenizedString();
-			game::SV_Cmd_TokenizeString(msg->data + offset);
-
+		void sv_client_mp_direct_connect_stub(game::netadr_t* from)
+		{
 			const command::params_sv params;
 			if (params.size() < 3)
 			{
@@ -250,66 +216,36 @@ namespace auth
 				return;
 			}
 
-			const utils::info_string info_string{ std::string{params[2]} };
-			const auto steam_id = info_string.get("xuid");
-			const auto challenge = info_string.get("challenge");
-
-			if (steam_id.empty() || challenge.empty())
+			const utils::info_string info_string{std::string{params[2]}};
+			if (info_string.get("xuid").empty() || info_string.get("challenge").empty())
 			{
 				network::send(*from, "error", "Invalid connect data!", '\n');
 				return;
 			}
 
+			if (from->addrHandleIndex == invalid_address_handle)
+			{
+				network::send(*from, "error", "EXE/ERR_UNREGISTERED_CONNECTION", '\n');
+				return;
+			}
+
 			game::SV_ClientMP_DirectConnect(from);
 		}
-
-		void* get_direct_connect_stub()
-		{
-			return utils::hook::assemble([](utils::hook::assembler& a)
-			{
-				a.lea(rcx, qword_ptr(rsp, 0x20));
-				a.mov(qword_ptr(rsp, 0x30), eax);
-				a.movaps(xmmword_ptr(rsp, 0x20), xmm0);
-
-				a.pushad64();
-				a.mov(rdx, rsi);
-				a.call_aligned(direct_connect);
-				a.popad64();
-
-				a.jmp(0x140C58A7F);
-			});
-		}
 	}
-	*/
 
 	uint64_t get_guid()
 	{
-		// TODO: if (game::environment::is_dedi())
+		constexpr auto guid_base = 0x1100000000000000ull;
 
-		static const auto guid = 0x1100000000000000ull | (get_key().get_hash() & 0xFFFFFFFFull);
-		return guid;
-	}
-
-	/*
-	utils::hook::detour info_value_for_key_hook;
-	char* info_value_for_key_stub(const char* s, const char* key)
-	{
-		// the server will check hashed password dvar on map rotate instead of the initial plain text one..?
-		if (!strcmp(key, "password"))
+		if (game::environment::is_dedi())
 		{
-			key = "-690481622";
+			static const auto session_guid = guid_base | utils::cryptography::random::get_integer();
+			return session_guid;
 		}
 
-		return info_value_for_key_hook.invoke<char*>(s, key);
+		static const auto guid = guid_base | (get_key().get_hash() & 0xFFFFFFFFull);
+		return guid;
 	}
-
-	void patch_info_string(char* s, const char* key, const char* value)
-	{
-		auto clanName = game::GamerProfile_GetClanName(0);
-		utils::hook::invoke<void>(0x140CFB600, s, "clanAbbrev", clanName);
-		utils::hook::invoke<void>(0x140CFB600, s, key, value);
-	}
-	*/
 
 	class component final : public component_interface
 	{
@@ -319,14 +255,13 @@ namespace auth
 			// Loading the key prints, so this has to wait until console's post_load has hooked printf
 			demonware::set_user_id(get_guid());
 
-			/*
-			utils::hook::call(0x1409B28DD, patch_info_string);
+			utils::hook::call(0x14137D266, sv_client_mp_direct_connect_stub);
+			utils::hook::call(0x1415E934B, add_password_to_userinfo_stub);
 
-			utils::hook::jump(0x140C58933, get_direct_connect_stub(), true);
-			utils::hook::call(0x1409AADFD, send_connect_data);
-			
-			info_value_for_key_hook.create(0x140CFB9A0, info_value_for_key_stub);
-			*/
+			scheduler::once([]()
+			{
+				game::Dvar_RegisterString("password", "", game::DVAR_FLAG_NONE, "Server password");
+			}, scheduler::pipeline::main);
 
 			command::add("guid", []()
 			{

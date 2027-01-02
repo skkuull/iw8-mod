@@ -2,6 +2,7 @@
 #include "loader/component_loader.hpp"
 
 #include "auth.hpp"
+#include "console.hpp"
 
 #include <utils/hook.hpp>
 #include <utils/io.hpp>
@@ -53,6 +54,7 @@ namespace logger
 				{
 					fwrite(batch.data(), 1, batch.size(), log_handle);
 					fflush(log_handle);
+					console::print_engine_output(batch);
 					batch.clear();
 				}
 			}

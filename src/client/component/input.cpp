@@ -45,6 +45,11 @@ namespace input
 	public:
 		void post_unpack() override
 		{
+			if (game::environment::is_dedi())
+			{
+				return;
+			}
+
 			cl_char_event_hook.create(0x1415BD370, cl_char_event_stub);
 			cl_key_event_hook.create(0x1415BEB80, cl_key_event_stub); // 0x1415BEB80
 		}

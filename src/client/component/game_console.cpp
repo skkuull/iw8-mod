@@ -823,6 +823,11 @@ namespace game_console
 	public:
 		void post_unpack() override
 		{
+			if (game::environment::is_dedi())
+			{
+				return;
+			}
+
 			scheduler::loop(draw_console, scheduler::pipeline::renderer);
 
 			// initialize our structs

@@ -28,6 +28,14 @@ namespace game
 
 	// Com_*
 	WEAK symbol<void()> Com_CheckError{ 0x1412AA7D0 };
+	WEAK symbol<void()> Com_AddStartupCommands{ 0x1412AA1B0 };
+	WEAK symbol<void()> Com_WriteConfig{ 0x1412B58D0 };
+	WEAK symbol<void(int channel, const char* fmt, ...)> Com_Printf{ 0x1412B0820 };
+	WEAK symbol<void(const char* cmdName)> Cmd_RemoveCommand{ 0x141298270 };
+	WEAK symbol<void()> Sys_CreateSplashWindow{ 0x141BD36B0 };
+	WEAK symbol<void()> Com_SleepToFrameEnd{ 0x1412AA8C0 };
+	WEAK symbol<void()> Com_FastFile_Frame_FrontEnd{ 0x1410B29C0 };
+	WEAK symbol<void()> Com_CheckRecommendedSettings{ 0x1412AF330 };
 	WEAK symbol<bool()> Com_FrontEnd_IsInFrontEnd{ 0x1410C67A0 };
 	WEAK symbol<bool()> Com_IsAnyLocalServerRunning{ 0x1412B0250 };
 	WEAK symbol<bool()> Com_IsAnyLocalServerStarting{ 0x1412B0270 };
@@ -46,6 +54,10 @@ namespace game
 
 	// CL_*
 	WEAK symbol<void(int localClientNum, int orMask)> CL_Keys_AddCatcher{ 0x1415BCD60 };
+	WEAK symbol<void()> CL_Main_InitRenderer{ 0x1415C35C0 };
+	WEAK symbol<void(int localClientNum)> CL_MainMP_CheckForResend{ 0x1415E4FC0 };
+	WEAK symbol<void(int localClientNum)> CL_MainMP_Frame{ 0x1415E5E60 };
+	WEAK symbol<void()> CL_Screen_Update{ 0x1415CAA50 };
 	WEAK symbol<bool(int localClientNum, int mask)> CL_Keys_IsCatcherActive{ 0x1415C0130 };
 	WEAK symbol<void(int localClientNum, int andMask)> CL_Keys_RemoveCatcher{ 0x1415C1070 };
 	WEAK symbol<const char* (int controllerIndex)> CL_PlayerData_GetCustomClanTag{ 0x1415C70E0 };
@@ -62,6 +74,7 @@ namespace game
 	WEAK symbol<short* ()> SV_ClientMP_AddTestClient{ 0x14136E570 };
 	WEAK symbol<const char* (const int index)> SV_Cmd_Argv{ 0x141298B10 };
 	WEAK symbol<void(const char* string)> SV_Cmd_TokenizeString{ 0x141298BD0 };
+	WEAK symbol<void(netadr_t* from)> SV_ClientMP_DirectConnect{ 0x14136EB20 };
 	WEAK symbol<void(short* ent)> SV_ClientMP_SpawnBotOrTestClient{ 0x141373640 };
 	WEAK symbol<uintptr_t(int num)> SV_Game_GetPlayerstateForClientNum{ 0x141377780 };
 	WEAK symbol<void(bool loadScripts, bool migrate)> SV_CmdsMP_RequestMapRestart{ 0x14136C310 };
@@ -140,6 +153,7 @@ namespace game
 		int defaultIndex, unsigned int flags, const char* description)> Dvar_RegisterEnum{ 0x1413E78D0 };
 
 	// DB_*
+	WEAK symbol<void()> DB_BackendCallbacks_CancelAllAndFlush{ 0x140D88670 };
 	WEAK symbol<bool(const char* zoneName)> DB_IsLocalized{ 0x140F67000 }; // eng_
 	WEAK symbol<bool(const char* zoneName)> DB_IsTerritory{ 0x140F67360 }; // ww_
 	WEAK symbol<void(XZoneInfo* zoneInfo, unsigned int zoneCount, std::uint8_t syncMode, bool loadServerZone)> DB_LoadXAssets{ 0x1411ACD30 };
@@ -179,6 +193,13 @@ namespace game
 
 	// R_*
 	WEAK symbol<void()> R_SyncRenderThread{ 0x141968360 };
+	WEAK symbol<void()> R_InitOnce{ 0x1419413D0 };
+	WEAK symbol<void(const char* name)> R_LoadWorld{ 0x1418D8FB0 };
+	WEAK symbol<void(GfxWorld* world)> R_UnloadWorld{ 0x1418D93D0 };
+	WEAK symbol<void()> R_LoadGraphicsAssets{ 0x141941A50 };
+	WEAK symbol<void()> R_RegisterCmds{ 0x1418E3D70 };
+	WEAK symbol<void()> R_RegisterDvars{ 0x14192A130 };
+	WEAK symbol<void(int, int)> R_Shutdown{ 0x141943A80 };
 	WEAK symbol<GfxFont* (const char* font, int size)> R_RegisterFont{ 0x1419329B0 };
 	WEAK symbol<int(const char* text, int maxChars, GfxFont* font)> R_TextWidth{ 0x141932DA0 };
 	WEAK symbol<int(GfxFont* font)> R_GetFontHeight{ 0x141932C30 };
@@ -210,6 +231,7 @@ namespace game
 
 	// SND_*
 	WEAK symbol<void(int)> SND_StopSounds{ 0x141B82D00 };
+	WEAK symbol<void()> Voice_Init{ 0x141BD01E0 };
 	WEAK symbol<void(const char*)> SND_SetMusicState{ 0x141B80360 };
 
 	// LUA_*
@@ -256,11 +278,23 @@ namespace game
 	WEAK symbol<HANDLE(Sys_Folder folder, const char* base_filename, unsigned int flags)> Sys_CreateFile{ 0x1413F4A30 };
 	WEAK symbol<HANDLE(const char* path, unsigned int flags)> Sys_OpenFileReliable{ 0x1413F4D50 };
 	WEAK symbol<bool(void* self, Sys_Folder folder, const char* base_filename)> TactVFS_FileExists{ 0x140D8A850 };
+	WEAK symbol<int()> GetProtocolVersion{ 0x1413E35D0 };
+
+	WEAK symbol<void(char* s, const char* key, const char* value)> Info_SetValueForKey{ 0x1413F2440 };
 	WEAK symbol<const char* (const char* val, const char* key)> Info_ValueForKey{ 0x1413F2A10 };
 	WEAK symbol<float()> BG_GetGravity{ 0x140CF19F0 };
 	WEAK symbol<PartyData*()> Lobby_GetPartyData{ 0x141187EE0 };
 	WEAK symbol<PartyData*()> SV_MainMP_GetServerLobby{ 0x14137D670 };
 	WEAK symbol<void()> SV_MainMP_MatchEnd{ 0x14137D720 };
+	WEAK symbol<int(int clientNum)> SV_ClientMP_GetClientPing{ 0x141370C40 };
+	WEAK symbol<const char*(int entNum)> SV_GameMP_GetGuid{ 0x14132E750 };
+	WEAK symbol<int(int clientNum)> G_MainMP_GetClientScore{ 0x14121D720 };
+	WEAK symbol<const char*(const NetConnection* connection)> NetConnection_GetString{ 0x1410D7AA0 };
+	WEAK symbol<netadr_t*(const NetConnection* connection, netadr_t* result)> NetConnection_GetNetadr{ 0x1410D7950 };
+	WEAK symbol<void(const netadr_t* addr, unsigned int clientNum)> SvClientMP_AddClientAtAddress{ 0x14136D550 };
+	WEAK symbol<void()> SV_MainMP_KillLocalServer{ 0x14137D6F0 };
+	WEAK symbol<void(PartyData* party, int localClientNum, int controllerIndex)> PartyHost_AddLocalPlayer{ 0x1411977A0 };
+	WEAK symbol<bool(const PartyData* party)> Party_IsServerDedicated{ 0x14118EC70 };
 	WEAK symbol<bool(const SessionData* session)> Session_IsValid{ 0x141392010 };
 	WEAK symbol<void(int localClientNum, XSESSION_INFO* session, const char* mapname, const char* gametype)> CL_MainMP_ConnectAndPreloadMap{ 0x1415E7290 };
 	WEAK symbol<void()> Cbuf_AddServerText_f{ 0x141295ED0 };
@@ -272,9 +306,12 @@ namespace game
 	WEAK symbol<void()> Com_FrontEndScene_ShutdownAndDisable{ 0x1410C74E0 };
 	WEAK symbol<bool()> Com_GameStart_IsActive{ 0x1410C9060 };
 	WEAK symbol<const char* (const char* name, char* buffer, int size)> DB_ReadRawFile{ 0x1412C2AE0 };
+	WEAK symbol<void()> GScr_ExitLevel{ 0x141262D80 };
 	WEAK symbol<void(short* ent)> GScr_AddEntity{ 0x1412578A0 };
 	WEAK symbol<scrContext_t* ()> ScriptContext_Server{ 0x1412E0E70 };
 	WEAK symbol<void(scrContext_t* scrContext, const char* value)> Scr_AddString{ 0x141322D90 };
+	WEAK symbol<void(scrContext_t* scrContext, int value)> Scr_AddInt{ 0x141322B60 };
+	WEAK symbol<void(scrContext_t* scrContext)> GScr_IsUsingMatchRulesData{ 0x141268170 };
 	WEAK symbol<void(short* ent, unsigned int stringValue, unsigned int paramcount)> GScr_Notify{ 0x141259B30 };
 	WEAK symbol<int(const char*)> SL_GetString{ 0x14131AE30 };
 	WEAK symbol<int(uint64_t* xuid, const char* xuidString)> XUID_FromString{ 0x14107E850 };
@@ -300,6 +337,7 @@ namespace game
 	WEAK symbol<char*> com_console_lines{ 0x14D44EBA0 };
 
 	WEAK symbol<bool> g_quitRequested{ 0x14E5C0944 };
+	WEAK symbol<int> cls_rendererStarted{ 0x14EEB0B24 };
 
 	WEAK symbol<int> keyCatchers{ 0x14EEF1284 };//0x14EEF1288
 	WEAK symbol<PlayerKeyState> playerKeys{ 0x14EEAEFC0 }; //0x14EEAF0DC
@@ -315,7 +353,8 @@ namespace game
 
 	WEAK symbol<unsigned int> svs_numclients{ 0x14E17FCD0 };
 	WEAK symbol<SOCKET> ip_socket{ 0x144617FC0 };
-	WEAK symbol<custom_one*> svs_clients{ 0x14E17F690 };
+	WEAK symbol<int> sv_serverId_value{ 0x14E17FDC8 };
+	WEAK symbol<SvClientMP*> svs_clients{ 0x14E17F690 };
 
 	WEAK symbol<int> BattleNet_SignInState{ 0x14E5C0730 };
 

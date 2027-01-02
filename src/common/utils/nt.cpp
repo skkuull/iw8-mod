@@ -279,7 +279,7 @@ namespace utils::nt
 
 	void relaunch_self()
 	{
-		const utils::nt::library self;
+		const auto self = library::get_by_address(reinterpret_cast<void*>(&relaunch_self));
 
 		STARTUPINFOA startup_info;
 		PROCESS_INFORMATION process_info;

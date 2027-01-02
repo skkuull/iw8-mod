@@ -3,6 +3,8 @@
 
 #include "command.hpp"
 #include "console.hpp"
+#include "party.hpp"
+#include "scheduler.hpp"
 
 #include "game/game.hpp"
 
@@ -10,24 +12,22 @@ namespace bots
 {
 	namespace
 	{
-		int get_max_clients()
-		{
-			return *reinterpret_cast<int*>(0x14EEB0CE0);
-		}
-
-		int get_connected_clients()
-		{
-			return *reinterpret_cast<int*>(0x14E195070);
-		}
-
 		bool can_add()
 		{
 			return game::SV_Loaded() && !game::Com_FrontEnd_IsInFrontEnd();
 		}
 
+		void select_class(short* ent)
+		{
+			auto* context = game::ScriptContext_Server();
+			game::Scr_AddString(context, "class1");
+			game::Scr_AddString(context, "class_select");
+			game::GScr_Notify(ent, game::SL_GetString("loadout_class_selected"), 2);
+		}
+
 		void add_bots(unsigned int num_bots)
 		{
-			const auto free_slots = get_max_clients() - get_connected_clients();
+			const auto free_slots = static_cast<int>(*game::svs_numclients) - party::get_client_count();
 			if (free_slots <= 0)
 			{
 				return;
@@ -49,16 +49,13 @@ namespace bots
 				ents.push_back(ent);
 			}
 
-			// Give the bots a moment to connect before picking their class
-			std::this_thread::sleep_for(100ms);
-
-			for (auto* ent : ents)
+			scheduler::once([ents]()
 			{
-				auto* context = game::ScriptContext_Server();
-				game::Scr_AddString(context, "class1");
-				game::Scr_AddString(context, "class_select");
-				game::GScr_Notify(ent, game::SL_GetString("loadout_class_selected"), 2);
-			}
+				for (auto* ent : ents)
+				{
+					select_class(ent);
+				}
+			}, scheduler::pipeline::server, 100ms);
 		}
 	}
 
@@ -81,6 +78,7 @@ namespace bots
 					num_bots = static_cast<unsigned int>(std::max(0, atoi(params.get(1))));
 				}
 
+				game::SV_WaitServer();
 				add_bots(num_bots);
 			});
 		}

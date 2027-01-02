@@ -391,6 +391,20 @@ namespace fastfiles
 		return usermaps;
 	}
 
+	bool copy_last_asset_name(char* name, const size_t size)
+	{
+		__try
+		{
+			game::XAssetHeader header{};
+			header.data = last_asset_data;
+			return header.data && strncpy_s(name, size, game::DB_GetXAssetHeaderName(header), _TRUNCATE) == 0;
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+			return false;
+		}
+	}
+
 	std::string get_load_state()
 	{
 		const auto type_name = [](const int type)
@@ -398,12 +412,11 @@ namespace fastfiles
 			return type >= 0 && type < game::ASSET_TYPE_COUNT ? game::g_assetNames[type] : "none";
 		};
 
-		game::XAssetHeader header{};
-		header.data = last_asset_data;
-		const auto* name = header.data ? game::DB_GetXAssetHeaderName(header) : nullptr;
+		char name[0x100]{};
+		const auto has_name = copy_last_asset_name(name, sizeof(name));
 
 		return utils::string::va("zone: %s, last asset: %s (%s), adding: %s",
-			last_zone_name, name ? name : "", type_name(last_asset_type), type_name(pending_asset_type));
+			last_zone_name, has_name ? name : "", type_name(last_asset_type), type_name(pending_asset_type));
 	}
 
 	class component final : public component_interface

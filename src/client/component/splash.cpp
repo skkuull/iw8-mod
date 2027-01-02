@@ -2,6 +2,8 @@
 
 #include "loader/component_loader.hpp"
 
+#include "game/game.hpp"
+
 #include <utils/hook.hpp>
 #include <utils/nt.hpp>
 
@@ -18,6 +20,12 @@ namespace splash
 			}
 
 			return LoadIconA(a1, a2);
+		}
+
+		void disable_native_splash()
+		{
+			constexpr std::uint8_t opcode_ret = 0xC3;
+			utils::hook::set<std::uint8_t>(reinterpret_cast<std::size_t>(game::Sys_CreateSplashWindow.get()), opcode_ret);
 		}
 
 		HANDLE load_image_a(HINSTANCE a1, LPCSTR a2, UINT a3, int a4, int a5, UINT a6)
@@ -37,9 +45,22 @@ namespace splash
 	public:
 		void post_load() override
 		{
+			if (game::environment::is_dedi())
+			{
+				return;
+			}
+
 			// Repath mw icon and images to ours
 			utils::hook::patch_import("user32.dll", "LoadIconA", load_icon_a);
 			utils::hook::patch_import("user32.dll", "LoadImageA", load_image_a);
+		}
+
+		void post_unpack() override
+		{
+			if (game::environment::is_dedi())
+			{
+				disable_native_splash();
+			}
 		}
 	};
 }

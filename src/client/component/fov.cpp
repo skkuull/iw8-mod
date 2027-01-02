@@ -44,6 +44,11 @@ namespace fov
 	public:
 		void post_unpack() override
 		{
+			if (game::environment::is_dedi())
+			{
+				return;
+			}
+
 			// don't reset our fov
 			utils::hook::set<uint8_t>(0x141718530, 0xC3);
 

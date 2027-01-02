@@ -2,6 +2,7 @@
 
 #include "console.hpp"
 #include "command.hpp"
+#include "rcon.hpp"
 #include "resource.hpp"
 #include "game/game.hpp"
 #include "loader/component_loader.hpp"
@@ -100,6 +101,11 @@ namespace console
 
 		int dispatch_message(const int type, const std::string& message)
 		{
+			if (rcon::message_redirect(message))
+			{
+				return 0;
+			}
+
 			std::lock_guard _0(print_mutex);
 
 			SetConsoleTextAttribute(OUTPUT_HANDLE, get_attribute(type));
@@ -135,6 +141,49 @@ namespace console
 		va_end(ap);
 
 		dispatch_message(type, result);
+	}
+
+	void print_engine_output(const std::string& text)
+	{
+		std::lock_guard _0(print_mutex);
+
+		auto current_type = con_type_info;
+		std::string section;
+
+		const auto flush_section = [&]()
+		{
+			if (!section.empty())
+			{
+				SetConsoleTextAttribute(OUTPUT_HANDLE, get_attribute(current_type));
+				invoke_printf("%s", utils::string::strip(section).data());
+				section.clear();
+			}
+		};
+
+		for (const auto& line : utils::string::split(text, '\n'))
+		{
+			const auto type = line.starts_with("^1") ? con_type_error : line.starts_with("^3") ? con_type_warning : con_type_info;
+			if (type != current_type)
+			{
+				flush_section();
+				current_type = type;
+			}
+
+			section.append(line).push_back('\n');
+		}
+
+		if (!text.ends_with('\n') && !section.empty())
+		{
+			section.pop_back();
+		}
+
+		flush_section();
+		SetConsoleTextAttribute(OUTPUT_HANDLE, get_attribute(con_type_info));
+	}
+
+	void set_title(const std::string& title)
+	{
+		SetConsoleTitleA(title.data());
 	}
 
 	DWORD WINAPI Sys_CreateConsole(LPVOID)

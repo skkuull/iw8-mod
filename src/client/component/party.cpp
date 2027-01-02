@@ -86,19 +86,9 @@ namespace party
 			return &party->session->dyn.sessionInfo;
 		}
 
-		int get_client_count()
+		void set_first_local_address(game::XSESSION_INFO* session, const game::netadr_t& target)
 		{
-			auto count = 0;
-			for (auto i = 0u; i < *game::svs_numclients; ++i)
-			{
-				const auto& ent = (*game::g_entities)[i];
-				if (ent.client && ent.client->sess.connected != game::CON_DISCONNECTED)
-				{
-					++count;
-				}
-			}
-
-			return count;
+			std::memcpy(session->m_address.addrBuff, target.ip, sizeof(target.ip));
 		}
 
 		void update_usermap(const std::string& mapname)
@@ -188,6 +178,7 @@ namespace party
 		void accept_clients_outside_party_session()
 		{
 			utils::hook::jump(0x14136F013, 0x14136F0EA);
+			utils::hook::set<uint8_t>(0x141374E8C, 0xEB);
 		}
 
 		utils::hook::detour party_host_start_match_hook;
@@ -195,23 +186,6 @@ namespace party
 		{
 			update_usermap(get_dvar_string("ui_mapname"));
 			party_host_start_match_hook.invoke<void>(party, client);
-		}
-
-		std::string clean_name(const char* name)
-		{
-			std::string result;
-			for (auto* c = name; *c; ++c)
-			{
-				if (*c == '^' && c[1] >= '0' && c[1] <= '9')
-				{
-					++c;
-					continue;
-				}
-
-				result.push_back(*c);
-			}
-
-			return result;
 		}
 
 		void kick_client(const int client_num, const std::string& reason)
@@ -258,6 +232,43 @@ namespace party
 		{
 			console::error("%s\n", error.data());
 		}
+	}
+
+	bool is_server_running()
+	{
+		return game::SV_Loaded() && !game::Com_FrontEnd_IsInFrontEnd();
+	}
+
+	std::string clean_name(const char* name)
+	{
+		std::string result;
+		for (auto* c = name; *c; ++c)
+		{
+			if (*c == '^' && c[1] >= '0' && c[1] <= '9')
+			{
+				++c;
+				continue;
+			}
+
+			result.push_back(*c);
+		}
+
+		return result;
+	}
+
+	int get_client_count()
+	{
+		auto count = 0;
+		for (auto i = 0u; i < *game::svs_numclients; ++i)
+		{
+			const auto& ent = (*game::g_entities)[i];
+			if (ent.client && ent.client->sess.connected != game::CON_DISCONNECTED)
+			{
+				++count;
+			}
+		}
+
+		return count;
 	}
 
 	void connect(const game::netadr_t& target)
@@ -628,6 +639,8 @@ namespace party
 					info_response_error("Connection failed: Server has no session.");
 					return;
 				}
+
+				set_first_local_address(&session, target);
 
 				const auto private_match = std::atoi(info.get("privatematch").data()) != 0;
 

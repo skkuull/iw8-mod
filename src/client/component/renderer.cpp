@@ -109,6 +109,11 @@ namespace renderer
 	public:
 		void post_unpack() override
 		{
+			if (game::environment::is_dedi())
+			{
+				return;
+			}
+
 			get_tsc_ticks_per_ms();
 			vsync_present_deadline_hook.create(0x141945F40, vsync_present_deadline_stub);
 

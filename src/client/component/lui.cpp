@@ -37,6 +37,11 @@ namespace lui
 	public:
 		void post_unpack() override
 		{
+			if (game::environment::is_dedi())
+			{
+				return;
+			}
+
 			scheduler::once([]()
 			{
 				dvars::lui_debug = game::Dvar_RegisterBool("lui_debug", false, game::DVAR_FLAG_SAVED, "Print LUI DebugPrint to console. (DEV)");

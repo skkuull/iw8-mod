@@ -13,6 +13,7 @@
 #include "console.hpp"
 #include "scheduler.hpp"
 #include "fastfiles.hpp"
+#include "filesystem.hpp"
 
 namespace patches
 {
@@ -75,6 +76,19 @@ namespace patches
 			console::error("Com_Error: %s (called from 0x%llX)\n", buffer, reinterpret_cast<uintptr_t>(_ReturnAddress()));
 
 			com_error_hook.invoke<void>(error, "%s", buffer);
+		}
+
+		utils::hook::detour db_read_raw_file_hook;
+		const char* db_read_raw_file_stub(const char* filename, char* buffer, const int size)
+		{
+			std::string data{};
+			if (filesystem::read_file(filename, &data))
+			{
+				snprintf(buffer, size, "%s\n", data.data());
+				return buffer;
+			}
+
+			return db_read_raw_file_hook.invoke<const char*>(filename, buffer, size);
 		}
 
 		std::string get_login_username()
@@ -224,6 +238,8 @@ namespace patches
 
 			// Reiterate Com_Error to our own
 			com_error_hook.create(0x1412AB4A0, com_error_stub);
+
+			db_read_raw_file_hook.create(game::DB_ReadRawFile, db_read_raw_file_stub);
 
 			// Get client name from dvar
 			utils::hook::jump(0x1413FD3A0, live_get_local_client_name);

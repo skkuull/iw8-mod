@@ -58,6 +58,11 @@ namespace branding
 	public:
 		void post_unpack() override
 		{
+			if (game::environment::is_dedi())
+			{
+				return;
+			}
+
 			localized_strings::override("MENU/STATUS", utils::string::va("^-IW8-Mod^7: %s", VERSION));
 
 			scheduler::once([]()
