@@ -5,6 +5,86 @@
 
 namespace utils::http
 {
+	namespace
+	{
+		using internet_handle = std::unique_ptr<void, decltype(&InternetCloseHandle)>;
+
+		const DWORD download_timeout = 30'000;
+		const auto download_buffer_size = 256 * 1024;
+
+		internet_handle open_session()
+		{
+			internet_handle session{ InternetOpenA("iw8-mod", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0), &InternetCloseHandle };
+			auto timeout = download_timeout;
+			InternetSetOptionA(session.get(), INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
+			InternetSetOptionA(session.get(), INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
+			return session;
+		}
+
+		DWORD get_status(const HINTERNET request)
+		{
+			DWORD status{};
+			DWORD size = sizeof(status);
+			HttpQueryInfoA(request, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &size, nullptr);
+			return status;
+		}
+
+		std::uint64_t get_content_length(const HINTERNET request)
+		{
+			char length[32]{};
+			DWORD size = sizeof(length);
+			return HttpQueryInfoA(request, HTTP_QUERY_CONTENT_LENGTH, length, &size, nullptr) ? std::strtoull(length, nullptr, 10) : 0;
+		}
+	}
+
+	bool download_result::succeeded() const
+	{
+		return this->error == ERROR_SUCCESS && this->status == HTTP_STATUS_OK;
+	}
+
+	download_result download(const std::string& url, const data_callback& callback)
+	{
+		const DWORD flags = INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_UI | INTERNET_FLAG_NO_COOKIES;
+		const auto session = open_session();
+		const internet_handle request{ InternetOpenUrlA(session.get(), url.data(), nullptr, 0, flags, 0), &InternetCloseHandle };
+		if (!request)
+		{
+			return { GetLastError(), 0, false };
+		}
+
+		download_result result{ ERROR_SUCCESS, get_status(request.get()), false };
+		if (result.status != HTTP_STATUS_OK)
+		{
+			return result;
+		}
+
+		const auto total = get_content_length(request.get());
+		std::vector<char> buffer(download_buffer_size);
+		std::uint64_t received = 0;
+
+		while (true)
+		{
+			DWORD size{};
+			if (!InternetReadFile(request.get(), buffer.data(), static_cast<DWORD>(buffer.size()), &size))
+			{
+				result.error = GetLastError();
+				return result;
+			}
+
+			if (!size)
+			{
+				return result;
+			}
+
+			received += size;
+			if (!callback(buffer.data(), size, received, total))
+			{
+				result.aborted = true;
+				return result;
+			}
+		}
+	}
+
 	std::optional<std::string> get_data(const std::string& url)
 	{
 		CComPtr<IStream> stream;

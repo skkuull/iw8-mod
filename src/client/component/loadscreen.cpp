@@ -184,6 +184,14 @@ namespace loadscreen
 		});
 	}
 
+	void refresh_map_table()
+	{
+		tables.access([](map_tables& state)
+		{
+			state.changed = true;
+		});
+	}
+
 	bool is_map_table(const char* name)
 	{
 		return name && !_stricmp(name, "mp/mapinfo.csv");

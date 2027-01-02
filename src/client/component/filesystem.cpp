@@ -4,6 +4,7 @@
 
 #include "auth.hpp"
 #include "dvars.hpp"
+#include "mods.hpp"
 #include "optimization.hpp"
 
 #include "game/game.hpp"
@@ -12,6 +13,7 @@
 #include <utils/string.hpp>
 #include <utils/io.hpp>
 #include <utils/properties.hpp>
+#include "command.hpp"
 #include "console.hpp"
 
 namespace filesystem
@@ -129,6 +131,8 @@ namespace filesystem
 			filesystem::register_path(sys_default_install_path_stub() + "/"s + "iw8-mod"s);
 
 			fs_startup_hook.invoke<void>(name);
+			command::set_startup_variable("fs_game");
+			filesystem::update_mod_path();
 
 			fs_display_path();
 			console::info("----------------------\n");
@@ -286,6 +290,23 @@ namespace filesystem
 					++i;
 				}
 			}
+		}
+	}
+
+	void update_mod_path()
+	{
+		static std::filesystem::path mod_path{};
+		if (!mod_path.empty())
+		{
+			unregister_path(mod_path);
+			mod_path.clear();
+		}
+
+		const auto mod = mods::get_current();
+		if (mods::is_valid(mod))
+		{
+			mod_path = sys_default_install_path_stub() + "/"s + mod;
+			register_path(mod_path);
 		}
 	}
 

@@ -248,6 +248,11 @@ namespace dedicated
 			disable_function(0x141942D20);
 		}
 
+		void skip_video_reconfiguration()
+		{
+			utils::hook::jump(0x1415C2687, 0x1415C26A8);
+		}
+
 		void skip_safe_mode_dialog()
 		{
 			utils::hook::set<std::uint8_t>(0x1413FF3D7, 0xEB);
@@ -335,6 +340,7 @@ namespace dedicated
 			skip_texture_creation();
 			free_upload_memory_without_gpu_wait();
 			skip_renderer_memory_release_on_quit();
+			skip_video_reconfiguration();
 			skip_safe_mode_dialog();
 			disable_local_client();
 			skip_client_config_load();

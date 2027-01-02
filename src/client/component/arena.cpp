@@ -51,7 +51,7 @@ namespace arena
 
 		std::string get_text(const char* text)
 		{
-			if (!*text || !game::DB_FindXAssetHeader(game::ASSET_TYPE_LOCALIZE_ENTRY, text, 0).data)
+			if (!*text || !game::DB_XAssetExists(game::ASSET_TYPE_LOCALIZE_ENTRY, utils::string::to_lower(text).data()))
 			{
 				return text;
 			}

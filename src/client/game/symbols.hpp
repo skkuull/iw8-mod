@@ -60,7 +60,6 @@ namespace game
 	WEAK symbol<void(int localClientNum)> CL_MainMP_Frame{ 0x1415E5E60 };
 	WEAK symbol<void()> CL_Screen_Update{ 0x1415CAA50 };
 	WEAK symbol<bool(int localClientNum, int mask)> CL_Keys_IsCatcherActive{ 0x1415C0130 };
-	WEAK symbol<void(int localClientNum, int andMask)> CL_Keys_RemoveCatcher{ 0x1415C1070 };
 	WEAK symbol<const char* (int controllerIndex)> CL_PlayerData_GetCustomClanTag{ 0x1415C70E0 };
 	WEAK symbol<void(const int controllerIndex, const char* clan_tag)> CL_PlayerData_SetCustomClanTag{ 0x1415C85F0 };
 	WEAK symbol<bool(DDLContext* context, int controllerIndex, int statsSource, __int32 statsGroup)> CL_PlayerData_GetDDLBuffer{ 0x1415C7940 };
@@ -99,6 +98,7 @@ namespace game
 	// MSG_*
 	WEAK symbol<unsigned __int64(const msg_t*)> MSG_ReadInt64{ 0x1412B9270 };
 	WEAK symbol<void(const msg_t* msg, const unsigned __int64 value)> MSG_WriteInt64{ 0x1412BA7F0 };
+	WEAK symbol<char*(msg_t* msg, char* string, unsigned int maxChars)> MSG_ReadStringLine{ 0x1412B9670 };
 
 	// DDL_*
 	WEAK symbol<DDLType(const DDLState*)> DDL_GetType{ 0x142051DD0 };
@@ -159,8 +159,17 @@ namespace game
 	WEAK symbol<bool(const char* zoneName)> DB_IsLocalized{ 0x140F67000 }; // eng_
 	WEAK symbol<bool(const char* zoneName)> DB_IsTerritory{ 0x140F67360 }; // ww_
 	WEAK symbol<void(XZoneInfo* zoneInfo, unsigned int zoneCount, std::uint8_t syncMode, bool loadServerZone)> DB_LoadXAssets{ 0x1411ACD30 };
+	WEAK symbol<void(const XZoneInfo* zoneInfo, unsigned int zoneCount, unsigned int unloadFlags)> DB_UnloadFastfiles{ 0x1411B0730 };
+	WEAK symbol<int(const char* name)> DB_Zones_GetZoneIndexFromName{ 0x140F66BD0 };
+	WEAK symbol<unsigned __int16()> DB_Zones_GetCurrentZoneLoadIndex{ 0x140F66A20 };
+	WEAK symbol<DB_AssetEntry*(XAssetType type, XAssetHeader* header)> DB_LinkXAssetEntry{ 0x1411AC760 };
+	WEAK symbol<void(DB_AssetEntry* table, DB_AssetEntry* newEntry, DB_AssetEntry* existingEntry)> DB_AssetEntryTable_MakeFirstStashedEntry{ 0x140F5E350 };
+	WEAK symbol<DB_AssetEntry> s_assetTable{ 0x14C815C60 };
+	WEAK symbol<unsigned int> s_assetTypeSizes{ 0x142458160 };
+	WEAK symbol<void(*)(XAssetHeader from, XAssetHeader to, int keepDestination)> s_moveXAssetHandler{ 0x1423FC890 };
 	WEAK symbol<const char* (const XAsset* asset)> DB_Zones_GetZoneNameFromIndex{ 0x140F66CE0 };
 	WEAK symbol<XAssetHeader(XAssetType type, const char* name, int allowCreateDefault)> DB_FindXAssetHeader{ 0x1411AA890 };
+	WEAK symbol<int(XAssetType type, const char* name)> DB_XAssetExists{ 0x1411B2220 };
 	WEAK symbol<XAssetHeader(XAssetType type, XAssetHeader* header)> DB_AddXAsset{ 0x1411A9C90 };
 	WEAK symbol<bool(std::int32_t type, void(__cdecl*)(XAssetHeader, void*), const void* inData)> DB_EnumXSafeAssets_FastFile{ 0x1411AA5B0 };
 	WEAK symbol<bool(std::int32_t type, void(__cdecl*)(XAssetHeader, void*), const void* inData, bool includeStashed)> DB_EnumXAssets_FastFile{ 0x1411AA730 };
@@ -258,6 +267,7 @@ namespace game
 	WEAK symbol<int(uintptr_t, const char* buffer, size_t size, const char* name)> luaL_loadbuffer{ 0x14208A180 };
 	WEAK symbol<void(uintptr_t, const char*)> lua_pushstring{ 0x142084120 };
 	WEAK symbol<void(uintptr_t, __int64)> lua_pushinteger{ 0x142083FE0 };
+	WEAK symbol<void(uintptr_t, int(*)(uintptr_t), int)> lua_pushcclosure{ 0x142083EB0 };
 	WEAK symbol<int(uintptr_t, int, int)> LuaShared_PCall{ 0x1419B7570 };
 
 	// LUASHARED_*
@@ -385,6 +395,8 @@ namespace game
 
 	WEAK symbol<SvClient*> ms_clients{ 0x14E17F690 };
 	WEAK symbol<unsigned int> TlsIndex{ 0x152EC2E10 };
+	WEAK symbol<int(int localClientNum, InputContext inputContext, Bind action, int slot, int key, CL_KeyBind* unboundActions)> CL_Keys_BindKey{ 0x1415BD0A0 };
+	WEAK symbol<void(int localClientNum, int andMask)> CL_Keys_RemoveCatcher{ 0x1415C1070 };
 	WEAK symbol<CL_KeyBindings> cl_keyBindings{ 0x14EEA61F0 };
 
 	WEAK symbol<WeaponDef*> bg_weaponDefs{ 0x14C6ED9A0 };

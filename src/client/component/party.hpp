@@ -26,6 +26,7 @@ namespace party
 	void start_map(const std::string& mapname, bool dev = false);
 
 	void connect(const game::netadr_t& target);
+	void refresh_maps();
 	connection_state* get_server_connection_state();
 	std::optional<discord_information> get_server_discord_info();
 

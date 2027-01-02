@@ -10,21 +10,58 @@
 
 #include "command.hpp"
 #include "console.hpp"
+#include "download.hpp"
 #include "fastfiles.hpp"
+#include "loadscreen.hpp"
+#include "mods.hpp"
 #include "network.hpp"
 #include "scheduler.hpp"
 #include "server_list.hpp"
 
+#include "utils/hash.hpp"
+
+#include <utils/concurrency.hpp>
 #include <utils/cryptography.hpp>
 #include <utils/hook.hpp>
 #include <utils/info_string.hpp>
 #include <utils/string.hpp>
+#include <utils/thread.hpp>
 
 namespace party
 {
 	namespace
 	{
 		utils::hook::detour party_host_start_match_hook;
+
+		struct fastdl_file
+		{
+			std::string prefix;
+			std::string extension;
+			std::string name;
+			bool optional;
+		};
+
+		struct cached_hash
+		{
+			std::filesystem::file_time_type write_time;
+			std::string hash;
+		};
+
+		struct server_content
+		{
+			std::optional<std::string> mod;
+			std::vector<download::file_t> files;
+		};
+
+		const std::vector<fastdl_file> mod_files =
+		{
+			{ "", ".ff", "mod_hash", false },
+			{ "", ".sabl", "sabl_hash", true },
+			{ "", ".sabs", "sabs_hash", true },
+		};
+
+		utils::concurrency::container<std::unordered_map<std::string, cached_hash>> hash_cache;
+		game::msg_t* new_map_message{};
 
 		connection_state server_connection_state{};
 		std::optional<discord_information> server_discord_info{};
@@ -102,6 +139,194 @@ namespace party
 			std::memcpy(session->m_address.addrBuff, target.ip, sizeof(target.ip));
 		}
 
+		const std::vector<fastdl_file>& get_usermap_files()
+		{
+			static const std::vector<fastdl_file> usermap_files =
+			{
+				{ "", ".arena", "usermap_arena_hash", true },
+				{ "", "_load.ff", "usermap_load_hash", true },
+				{ "", ".sabl", "usermap_sabl_hash", true },
+				{ "", ".sabs", "usermap_sabs_hash", true },
+				{ game::SEH_GetCurrentLanguageCode() + "_"s, ".ff", "usermap_loc_hash", true },
+				{ "", ".ff", "usermap_hash", false },
+			};
+
+			return usermap_files;
+		}
+
+		std::string get_usermap_file_path(const std::string& mapname, const fastdl_file& file)
+		{
+			return "usermaps/" + mapname + "/" + file.prefix + mapname + file.extension;
+		}
+
+		std::string get_mod_file_path(const std::string& mod, const fastdl_file& file)
+		{
+			return mod + "/mod" + file.extension;
+		}
+
+		bool is_valid_map_name(const std::string& mapname)
+		{
+			return !mapname.empty() && std::ranges::all_of(mapname, [](const unsigned char c)
+			{
+				return std::isalnum(c) || c == '_';
+			});
+		}
+
+		std::string get_cached_hash(const std::string& file)
+		{
+			std::error_code error{};
+			const auto write_time = std::filesystem::last_write_time(file, error);
+
+			return hash_cache.access<std::string>([&](const std::unordered_map<std::string, cached_hash>& cache)
+			{
+				const auto entry = cache.find(file);
+				return !error && entry != cache.end() && entry->second.write_time == write_time ? entry->second.hash : std::string{};
+			});
+		}
+
+		std::string get_file_hash(const std::string& file, const int job = 0)
+		{
+			auto hash = get_cached_hash(file);
+			std::error_code error{};
+			const auto write_time = std::filesystem::last_write_time(file, error);
+			if (!hash.empty() || error)
+			{
+				return hash;
+			}
+
+			hash = utils::hash::get_file_hash(file, [&](const std::uint64_t progress, const std::uint64_t total)
+			{
+				download::set_progress(job, progress, total);
+				return !job || !download::is_aborted(job);
+			});
+
+			if (!hash.empty())
+			{
+				hash_cache.access([&](std::unordered_map<std::string, cached_hash>& cache)
+				{
+					cache[file] = { write_time, hash };
+				});
+			}
+
+			return hash;
+		}
+
+		void generate_hashes(const std::string& mapname)
+		{
+			std::vector<std::string> files{};
+			if (fastfiles::usermap_exists(mapname))
+			{
+				for (const auto& file : get_usermap_files())
+				{
+					files.emplace_back(get_usermap_file_path(mapname, file));
+				}
+			}
+
+			const auto mod = mods::get_current();
+			for (const auto& file : mod_files)
+			{
+				if (!mod.empty())
+				{
+					files.emplace_back(get_mod_file_path(mod, file));
+				}
+			}
+
+			if (files.empty())
+			{
+				return;
+			}
+
+			utils::thread::create_named_thread("File Hashes", [files]()
+			{
+				for (const auto& file : files)
+				{
+					get_file_hash(file);
+				}
+			}).detach();
+		}
+
+		void add_content_info(utils::info_string& info, const std::string& mapname)
+		{
+			info.set("sv_wwwBaseUrl", get_dvar_string("sv_wwwBaseUrl"));
+
+			if (fastfiles::usermap_exists(mapname))
+			{
+				info.set("maptitle", game::UI_GetMapDisplayName(mapname.data()));
+				for (const auto& file : get_usermap_files())
+				{
+					info.set(file.name, get_cached_hash(get_usermap_file_path(mapname, file)));
+				}
+			}
+
+			const auto mod = mods::get_current();
+			info.set("fs_game", mod);
+
+			for (const auto& file : mod_files)
+			{
+				if (!mod.empty())
+				{
+					info.set(file.name, get_cached_hash(get_mod_file_path(mod, file)));
+				}
+			}
+		}
+
+		void check_file(const int job, const utils::info_string& info, const fastdl_file& file, const std::string& path,
+			std::vector<download::file_t>& files)
+		{
+			const auto source_hash = info.get(file.name);
+			if (source_hash.empty())
+			{
+				if (!file.optional)
+				{
+					throw std::runtime_error(utils::string::va("The server still prepares %s. Try again in a moment.", path.data()));
+				}
+
+				return;
+			}
+
+			if (!utils::hash::has_same_size(path, source_hash) || get_file_hash(path, job) != source_hash)
+			{
+				files.emplace_back(path, source_hash);
+			}
+		}
+
+		void check_mod(const int job, const utils::info_string& info, const std::string& current_mod, server_content& content)
+		{
+			const auto server_mod = info.get("fs_game");
+			const auto is_loaded = utils::string::to_lower(server_mod) == utils::string::to_lower(current_mod);
+			if (server_mod.empty())
+			{
+				if (!is_loaded)
+				{
+					content.mod = "";
+				}
+
+				return;
+			}
+
+			if (!mods::is_valid(server_mod))
+			{
+				throw std::runtime_error(utils::string::va("The server uses an invalid mod name: %s", server_mod.data()));
+			}
+
+			for (const auto& file : mod_files)
+			{
+				check_file(job, info, file, get_mod_file_path(server_mod, file), content.files);
+			}
+
+			if (!content.files.empty())
+			{
+				if (!current_mod.empty())
+				{
+					content.mod = "";
+				}
+			}
+			else if (!is_loaded)
+			{
+				content.mod = server_mod;
+			}
+		}
+
 		void update_usermap(const std::string& mapname)
 		{
 			if (fastfiles::is_stock_map(mapname))
@@ -125,6 +350,7 @@ namespace party
 		void start_map_for_party(const std::string& mapname)
 		{
 			update_usermap(mapname);
+			generate_hashes(mapname);
 
 			static const auto* gametype = game::Dvar_FindVar("ui_gametype");
 			static const auto* clients = game::Dvar_FindVar("ui_maxclients");
@@ -214,7 +440,7 @@ namespace party
 			scheduler::once([client_num, message]()
 			{
 				engine::server::sv_client::SV_Game_SendServerCommand(client_num, game::SV_CMD_CAN_IGNORE,
-					utils::string::va("%c \"\x15%s\"", 'T', message.data()));
+					utils::string::va("%c \"\x1F%s\"", 'T', message.data()));
 			}, scheduler::pipeline::server);
 		}
 
@@ -254,6 +480,176 @@ namespace party
 
 			send_chat_message(client_num, message);
 			console::info("-> %s (%i): %s\n", ent.client->sess.name, client_num, message.data());
+		}
+
+		void reconnect_from_match()
+		{
+			command::execute("disconnect");
+
+			scheduler::schedule([]()
+			{
+				if (!game::Com_FrontEnd_IsInFrontEnd() || game::Com_GameStart_IsActive() || !*game::luaVM)
+				{
+					return scheduler::cond_continue;
+				}
+
+				connect(server_connection_state.host);
+				return scheduler::cond_end;
+			}, scheduler::pipeline::main, 1s);
+		}
+
+		void apply_content(const game::netadr_t& target, const utils::info_string& info, const server_content& content,
+			const std::function<void()>& on_ready)
+		{
+			if (content.mod)
+			{
+				mods::load(*content.mod, [=]()
+				{
+					if (content.files.empty())
+					{
+						connect(target);
+						return;
+					}
+
+					download::start_download(target, info, content.files);
+				});
+				return;
+			}
+
+			if (!content.files.empty())
+			{
+				download::start_download(target, info, content.files);
+				return;
+			}
+
+			on_ready();
+		}
+
+		void prepare_content(const game::netadr_t& target, const utils::info_string& info, const std::function<void()>& on_ready)
+		{
+			const auto mapname = info.get("mapname");
+			const auto is_stock_map = fastfiles::is_stock_map(mapname);
+			const auto current_mod = mods::get_current();
+			if (is_stock_map && current_mod.empty() && info.get("fs_game").empty())
+			{
+				on_ready();
+				return;
+			}
+
+			if (!is_stock_map && !is_valid_map_name(mapname))
+			{
+				download::show_error("The server uses an invalid map name.");
+				return;
+			}
+
+			const auto job = download::begin("Checking files");
+			utils::thread::create_named_thread("File Check", [=]()
+			{
+				server_content content{};
+
+				try
+				{
+					check_mod(job, info, current_mod, content);
+					for (const auto& file : get_usermap_files())
+					{
+						if (!is_stock_map)
+						{
+							check_file(job, info, file, get_usermap_file_path(mapname, file), content.files);
+						}
+					}
+				}
+				catch (const std::exception& e)
+				{
+					download::fail(job, e.what());
+					return;
+				}
+
+				scheduler::once([=]()
+				{
+					if (download::is_aborted(job))
+					{
+						return;
+					}
+
+					download::finish(job);
+					apply_content(target, info, content, on_ready);
+				}, scheduler::pipeline::main);
+			}).detach();
+		}
+
+		void net_out_of_band_print_new_map_stub(const game::netadr_t* address, const char* text)
+		{
+			std::string message = text;
+			const auto lines = utils::string::split(message, '\n');
+			const auto new_map = lines.size() > 1 ? lines[1] : std::string{};
+
+			if (fastfiles::usermap_exists(new_map))
+			{
+				message.push_back('\n');
+				for (const auto& file : get_usermap_files())
+				{
+					message.append(get_cached_hash(get_usermap_file_path(new_map, file)) + "\n");
+				}
+			}
+
+			utils::hook::invoke<void>(0x1410D8BA0, address, message.data());
+		}
+
+		char* msg_read_new_map_gametype_stub(game::msg_t* msg, char* string, const unsigned int max_chars)
+		{
+			new_map_message = msg;
+			return game::MSG_ReadStringLine(msg, string, max_chars);
+		}
+
+		bool has_usermap_of_server(const std::string& mapname)
+		{
+			if (!fastfiles::usermap_exists(mapname))
+			{
+				return false;
+			}
+
+			for (const auto& file : get_usermap_files())
+			{
+				char buffer[0x100]{};
+				const std::string source_hash = game::MSG_ReadStringLine(new_map_message, buffer, sizeof(buffer));
+				if (source_hash.empty())
+				{
+					continue;
+				}
+
+				const auto path = get_usermap_file_path(mapname, file);
+				const auto hash = get_cached_hash(path);
+				if (!utils::hash::has_same_size(path, source_hash) || (!hash.empty() && hash != source_hash))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		void prepare_for_map_restart_stub(const int client_num, const char* mapname, const char* gametype)
+		{
+			if (!game::SV_Loaded() && !fastfiles::is_stock_map(mapname) && !has_usermap_of_server(mapname))
+			{
+				console::info("Map %s is not installed, connecting again to download it\n", mapname);
+				reconnect_from_match();
+				return;
+			}
+
+			if (!game::SV_Loaded())
+			{
+				update_usermap(mapname);
+			}
+
+			utils::hook::invoke<void>(0x1415EB7B0, client_num, mapname, gametype);
+		}
+
+		void check_usermap_on_map_change()
+		{
+			utils::hook::call(0x14137B4C9, net_out_of_band_print_new_map_stub);
+			utils::hook::call(0x1415E7FA3, msg_read_new_map_gametype_stub);
+			utils::hook::call(0x1415E7FB2, prepare_for_map_restart_stub);
 		}
 
 		void connect_after_level_preload(const game::XSESSION_INFO& session, const std::string& mapname, const std::string& gametype)
@@ -309,7 +705,7 @@ namespace party
 
 		void info_response_error(const std::string& error)
 		{
-			console::error("%s\n", error.data());
+			download::show_error(error);
 		}
 	}
 
@@ -374,6 +770,16 @@ namespace party
 		console::info("Connecting to %s...\n", network::net_adr_to_string(target));
 
 		network::send(target, "getInfo", server_connection_state.challenge);
+	}
+
+	void refresh_maps()
+	{
+		loadscreen::refresh_map_table();
+
+		if (game::DB_FindXAssetHeader(game::ASSET_TYPE_RAWFILE, "mp/basemaps.arena", 0).data)
+		{
+			game::UI_UpdateArenas();
+		}
 	}
 
 	connection_state* get_server_connection_state()
@@ -489,6 +895,7 @@ namespace party
 		void post_unpack() override
 		{
 			accept_clients_outside_party_session();
+			check_usermap_on_map_change();
 
 			party_host_start_match_hook.create(game::PartyHost_StartMatch, party_host_start_match_stub);
 
@@ -612,6 +1019,7 @@ namespace party
 			scheduler::once([]()
 			{
 				sv_say_name = game::Dvar_RegisterString("sv_sayName", "console", game::DVAR_FLAG_NONE, "Name that say and tell use");
+				game::Dvar_RegisterString("sv_wwwBaseUrl", "", game::DVAR_FLAG_NONE, "Web address of the folder that holds mods and usermaps for downloads");
 			}, scheduler::pipeline::main);
 
 			command::add("tell", [](const command::params& params)
@@ -724,7 +1132,7 @@ namespace party
 				info.set("bots", utils::string::va("%i", running ? get_bot_count() : 0));
 				info.set("dedicated", utils::string::va("%i", game::environment::is_dedi()));
 				info.set("isPrivate", get_dvar_string("g_password").empty() ? "0" : "1");
-				info.set("fs_game", get_dvar_string("fs_game"));
+				add_content_info(info, get_dvar_string("mapname"));
 				info.set("sv_motd", get_dvar_string("sv_motd"));
 				info.set("sv_discordImageUrl", get_dvar_string("sv_discordImageUrl"));
 				info.set("sv_discordImageText", get_dvar_string("sv_discordImageText"));
@@ -786,12 +1194,6 @@ namespace party
 					return;
 				}
 
-				if (!fastfiles::exists(mapname))
-				{
-					info_response_error(utils::string::va("Connection failed: Map %s is not installed.", mapname.data()));
-					return;
-				}
-
 				const auto gametype = info.get("gametype");
 				if (gametype.empty())
 				{
@@ -834,7 +1236,10 @@ namespace party
 
 				scheduler::once([=]()
 				{
-					connect_to_party(session, mapname, gametype, sv_maxclients, private_match);
+					prepare_content(target, info, [=]()
+					{
+						connect_to_party(session, mapname, gametype, sv_maxclients, private_match);
+					});
 				}, scheduler::pipeline::main);
 			});
 		}

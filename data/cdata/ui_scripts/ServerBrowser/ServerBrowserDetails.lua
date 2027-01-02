@@ -53,6 +53,16 @@ local function GetText(source, controllerIndex, fallback)
 	return value
 end
 
+local function GetModText(server, controllerIndex)
+	local mod = GetText(server.mod, controllerIndex, "None")
+	local state = GetText(server.modState, controllerIndex, "")
+	if state == "" then
+		return mod
+	end
+
+	return mod .. " (" .. state .. "^7)"
+end
+
 MenuBuilder.registerType("DedicatedServerBrowserDetails", function(_, controller)
 	local controllerIndex = controller.controllerIndex
 	local selection = controller.selection
@@ -96,8 +106,9 @@ MenuBuilder.registerType("DedicatedServerBrowserDetails", function(_, controller
 	AddField(self.Info, "Players", "PLAYERS", 16, 150, 390)
 	AddField(self.Info, "Ping", "PING", 160, 250, 390)
 	AddField(self.Info, "Private", "PRIVATE", 260, 360, 390)
-	AddField(self.Info, "Mod", "MOD", 370, 572, 390)
-	AddField(self.Info, "Description", "DESCRIPTION", 16, 572, 450):SetWordWrap(true)
+	AddField(self.Info, "Mod", "MOD", 16, 290, 448)
+	AddField(self.Info, "CustomMap", "CUSTOM MAP", 300, 572, 448)
+	AddField(self.Info, "Description", "DESCRIPTION", 16, 572, 506):SetWordWrap(true)
 
 	AddButton(self, "JoinButton", "JOIN SERVER", 622, controllerIndex, function()
 		local server = servers.FindByAddress(selection.address, controllerIndex)
@@ -124,7 +135,8 @@ MenuBuilder.registerType("DedicatedServerBrowserDetails", function(_, controller
 		SetText(info.Players, GetText(server.players, controllerIndex, ""))
 		SetText(info.Ping, GetText(server.ping, controllerIndex, ""))
 		SetText(info.Private, GetText(server.priv, controllerIndex, "No"))
-		SetText(info.Mod, GetText(server.mod, controllerIndex, "None"))
+		SetText(info.Mod, GetModText(server, controllerIndex))
+		SetText(info.CustomMap, GetText(server.mapState, controllerIndex, "No"))
 		SetText(info.Description, GetText(server.description, controllerIndex, "No description"))
 	end
 

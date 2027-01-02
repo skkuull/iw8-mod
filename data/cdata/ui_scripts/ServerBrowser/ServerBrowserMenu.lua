@@ -208,7 +208,7 @@ MenuBuilder.registerType("DedicatedServerBrowser", function(_, controller)
 		refresh = refresh
 	})
 	self.Details.id = "Details"
-	self.Details:SetAnchorsAndPosition(0, 1, 0, 1, _1080p * 1236, _1080p * 1824, _1080p * 146, _1080p * 858)
+	self.Details:SetAnchorsAndPosition(0, 1, 0, 1, _1080p * 1236, _1080p * 1824, _1080p * 146, _1080p * 906)
 	self:addElement(self.Details)
 
 	self:addElement(MenuBuilder.BuildRegisteredType("FrontendCameraMover", { enableSway = false, controllerIndex = controllerIndex }))

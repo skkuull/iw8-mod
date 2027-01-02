@@ -8,6 +8,7 @@
 #include "game/dvars.hpp"
 #include "loadscreen.hpp"
 #include "localized_strings.hpp"
+#include "mods.hpp"
 #include "optimization.hpp"
 #include "loader/component_loader.hpp"
 
@@ -206,32 +207,32 @@ namespace fastfiles
 			console::info("Loading zone %s\n", parent_name);
 			db_pending_zones_queue_zone_set_hook.invoke<void>(parent_name, zone_flags, is_base_map, load_server_zone, failure_mode, priority);
 
-			const auto add_zone = [&](const char* name)
+			const auto add_zone = [&](const char* name, const unsigned int flags)
 			{
 				if (fastfiles::exists(name))
 				{
 					console::info("Loading zone %s\n", name);
-					db_pending_zones_queue_zone_set_hook.invoke<void>(name, zone_flags, false, false, failure_mode, priority);
+					db_pending_zones_queue_zone_set_hook.invoke<void>(name, flags, false, false, failure_mode, priority);
 				}
 			};
 
 			if (parent_name == "code_post_gfx"s)
 			{
-				add_zone("iw8mod_code_post_gfx");
+				add_zone("iw8mod_code_post_gfx", zone_flags);
 
 				for (const auto& zone : loadscreen::get_preload_zones())
 				{
-					add_zone(zone.data());
+					add_zone(zone.data(), zone_flags);
 				}
 			}
 			else if (parent_name == "global_mp"s || parent_name == "global_alt_mp"s)
 			{
-				add_zone("iw8mod_global_mp");
-				add_zone("mod");
+				add_zone("iw8mod_global_mp", zone_flags);
+				add_zone("mod", mods::get_zone_flags());
 			}
 			else if (parent_name == "ui"s)
 			{
-				add_zone("iw8mod_ui_mp");
+				add_zone("iw8mod_ui_mp", zone_flags);
 			}
 		}
 

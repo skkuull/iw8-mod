@@ -1,6 +1,6 @@
 local root = "frontEnd.systemLinkMenu.serverBrowser"
 local fields = {
-	"host", "map", "mapName", "players", "type", "mod", "ping", "priv", "address", "description"
+	"host", "map", "mapName", "players", "type", "mod", "modState", "mapState", "ping", "priv", "address", "description"
 }
 
 local servers = {

@@ -12500,6 +12500,25 @@ namespace database
 		unsigned short zoneIndex;
 	}; assert_sizeof(XAssetEntry, 0x18);
 
+	enum DB_AssetEntryFlags
+	{
+		DB_ASSET_ENTRY_OWNS_DATA = 0x8,
+	};
+
+#pragma pack(push, 4)
+	struct DB_AssetEntry
+	{
+		XAssetHeader m_header;
+		unsigned int m_nextHash;
+		unsigned int m_nextStashed;
+		volatile char m_inuse;
+		unsigned char m_type;
+		unsigned __int16 m_zoneIndex;
+	}; assert_sizeof(DB_AssetEntry, 0x14);
+#pragma pack(pop)
+	assert_offsetof(DB_AssetEntry, m_nextStashed, 0xC);
+	assert_offsetof(DB_AssetEntry, m_zoneIndex, 0x12);
+
 	struct ScriptStringList
 	{
 		int count;
@@ -12579,6 +12598,21 @@ namespace database
 		int priority;
 	};
 	static_assert(sizeof(XZoneInfo) == 0x18);
+
+	enum DB_LoadFastfileFlags
+	{
+		DB_LOADFASTFILE_SYNC_LOAD = 0x1,
+		DB_LOADFASTFILE_NO_SYNC_THREADS = 0x2,
+		DB_LOADFASTFILE_REPLACE_ASSETS = 0x4,
+	};
+
+	enum DB_UnloadFastfileFlags
+	{
+		DB_UNLOADFASTFILE_NO_SYNC_THREADS = 0x1,
+		DB_UNLOADFASTFILE_FREE_GPU_WAIT = 0x2,
+		DB_UNLOADFASTFILE_NO_SCREEN_UPDATE = 0x4,
+		DB_UNLOADFASTFILE_MINIMAL_ARCHIVE = 0x8,
+	};
 
 	struct DBFile
 	{

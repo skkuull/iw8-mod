@@ -3,6 +3,7 @@
 
 #include "console.hpp"
 #include "fastfiles.hpp"
+#include "mods.hpp"
 #include "network.hpp"
 #include "party.hpp"
 #include "scheduler.hpp"
@@ -12,6 +13,7 @@
 
 #include <utils/cryptography.hpp>
 #include <utils/hook.hpp>
+#include <utils/io.hpp>
 #include <utils/string.hpp>
 
 namespace server_list
@@ -31,6 +33,8 @@ namespace server_list
 			std::string map_display_name;
 			std::string game_type;
 			std::string mod_name;
+			std::string map_state;
+			std::string mod_state;
 			std::string description;
 			std::string session;
 			int clients;
@@ -163,6 +167,8 @@ namespace server_list
 			set_model(parent, "type", server.game_type);
 			set_model(parent, "status", in_game_status);
 			set_model(parent, "mod", server.mod_name);
+			set_model(parent, "mapState", server.map_state);
+			set_model(parent, "modState", server.mod_state);
 			set_model(parent, "ping", get_ping_text(server.ping));
 			set_model(parent, "priv", server.is_private ? "Yes"s : "No"s);
 			set_model(parent, "address", std::string{ network::net_adr_to_string(server.address) });
@@ -212,6 +218,39 @@ namespace server_list
 			}
 
 			return 0;
+		}
+
+		void set_content_states(server_info& server, const utils::info_string& info)
+		{
+			const auto has_downloads = !info.get("sv_wwwBaseUrl").empty();
+			const auto get_state = [&](const bool is_installed)
+			{
+				return is_installed ? "Installed" : has_downloads ? "^3Download on join" : "^1Not installed";
+			};
+
+			if (!fastfiles::is_stock_map(server.map_name))
+			{
+				const auto is_installed = fastfiles::exists(server.map_name);
+				const auto title = info.get("maptitle");
+				if (!is_installed && !title.empty())
+				{
+					server.map_display_name = title;
+				}
+
+				if (!is_installed)
+				{
+					server.map_display_name.insert(0, has_downloads ? "^3" : "^1");
+				}
+
+				server.map_state = get_state(is_installed);
+			}
+
+			const auto mod = info.get("fs_game");
+			if (!mod.empty())
+			{
+				server.mod_name = std::filesystem::path(mod).filename().string();
+				server.mod_state = get_state(mods::is_valid(mod) && utils::io::file_exists(mod + "/mod.ff"));
+			}
 		}
 
 		void sort_servers()
@@ -392,7 +431,6 @@ namespace server_list
 		server.map_name = info.get("mapname");
 		server.map_display_name = game::UI_GetMapDisplayName(server.map_name.data());
 		server.game_type = info.get("gametype");
-		server.mod_name = info.get("fs_game");
 		server.description = info.get("sv_motd");
 		server.session = info.get("sessioninfo");
 		server.clients = get_int("clients");
@@ -401,10 +439,7 @@ namespace server_list
 		server.ping = std::min(now - *send_time, max_ping);
 		server.is_private = get_int("isPrivate") != 0;
 
-		if (!fastfiles::exists(server.map_name))
-		{
-			server.map_display_name.insert(0, "^1");
-		}
+		set_content_states(server, info);
 
 		insert_server(std::move(server));
 	}

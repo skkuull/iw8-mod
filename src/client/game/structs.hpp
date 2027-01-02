@@ -852,9 +852,17 @@ namespace game
 		K_LAST_KEY = 0xDE,
 	};
 
+	enum keyCatch_t : std::uint8_t
+	{
+		KEYCATCH_CONSOLE = 0x1,
+		KEYCATCH_MESSAGE = 0x20,
+		KEYCATCH_UI = 0x40,
+	};
+
 	enum InputContext : std::uint8_t
 	{
-		INPUT_CONTEXT_BIND_COMMAND = 2,
+		INPUT_CONTEXT_ONFOOT = 2,
+		INPUT_CONTEXT_GLOBAL = 10,
 		INPUT_CONTEXT_COUNT = 15,
 	};
 
