@@ -109,8 +109,8 @@ namespace fastfiles
 
 		bool find_mod_file(const std::string& filename, std::string* real_path)
 		{
-			const auto* fs_basepath = game::Dvar_FindVar("fs_basepath");
-			const auto* fs_game = game::Dvar_FindVar("fs_game");
+			static const auto* fs_basepath = game::Dvar_FindVar("fs_basepath");
+			static const auto* fs_game = game::Dvar_FindVar("fs_game");
 
 			const std::string dir = fs_basepath ? fs_basepath->current.string : "";
 			const std::string mod_dir = fs_game ? fs_game->current.string : "";

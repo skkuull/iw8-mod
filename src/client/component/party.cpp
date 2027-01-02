@@ -22,6 +22,8 @@ namespace party
 {
 	namespace
 	{
+		utils::hook::detour party_host_start_match_hook;
+
 		connection_state server_connection_state{};
 		std::atomic_bool start_pending{};
 
@@ -31,15 +33,20 @@ namespace party
 			return dvar && dvar->current.string ? dvar->current.string : "";
 		}
 
-		bool get_dvar_bool(const char* name)
+		void set_match_settings(const int max_clients, const bool private_match)
 		{
-			const auto* dvar = game::Dvar_FindVar(name);
-			return dvar && dvar->current.enabled;
+			static auto* ui_maxclients = game::Dvar_FindVar("ui_maxclients");
+			static auto* party_maxplayers = game::Dvar_FindVar("party_maxplayers");
+			static auto* xblive_privatematch = game::Dvar_FindVar("xblive_privatematch");
+
+			game::Dvar_SetInt(ui_maxclients, max_clients);
+			game::Dvar_SetInt(party_maxplayers, max_clients);
+			game::Dvar_SetBool(xblive_privatematch, private_match);
 		}
 
 		std::string to_hex(const void* data, const size_t size)
 		{
-			static constexpr char digits[] = "0123456789abcdef";
+			static const char digits[] = "0123456789abcdef";
 
 			std::string result;
 			result.reserve(size * 2);
@@ -104,9 +111,7 @@ namespace party
 
 		void perform_game_initialization(const int max_clients)
 		{
-			game::Dvar_SetInt(game::Dvar_FindVar("ui_maxclients"), max_clients);
-			game::Dvar_SetInt(game::Dvar_FindVar("party_maxplayers"), max_clients);
-			game::Dvar_SetBool(game::Dvar_FindVar("xblive_privatematch"), true);
+			set_match_settings(max_clients, true);
 
 			game::CL_MainMP_StartPrivateMatchHost_f();
 
@@ -117,10 +122,10 @@ namespace party
 		{
 			update_usermap(mapname);
 
-			auto* gametype = game::Dvar_FindVar("ui_gametype");
-			auto* clients = game::Dvar_FindVar("ui_maxclients");
-			auto* hardcore = game::Dvar_FindVar("ui_tactical");
-			auto* frame_duration = game::Dvar_FindVar("ui_serverFrameDuration");
+			static const auto* gametype = game::Dvar_FindVar("ui_gametype");
+			static const auto* clients = game::Dvar_FindVar("ui_maxclients");
+			static const auto* hardcore = game::Dvar_FindVar("ui_tactical");
+			static const auto* frame_duration = game::Dvar_FindVar(game::environment::is_dedi() ? "ui_dediServerFrameDuration" : "ui_serverFrameDuration");
 			const auto agent_count = game::get_max_agents(gametype->current.string);
 
 			if (game::Com_FrontEnd_IsInFrontEnd())
@@ -181,7 +186,6 @@ namespace party
 			utils::hook::set<uint8_t>(0x141374E8C, 0xEB);
 		}
 
-		utils::hook::detour party_host_start_match_hook;
 		void party_host_start_match_stub(game::PartyData* party, void* client)
 		{
 			update_usermap(get_dvar_string("ui_mapname"));
@@ -237,9 +241,7 @@ namespace party
 				return;
 			}
 
-			game::Dvar_SetInt(game::Dvar_FindVar("ui_maxclients"), sv_maxclients);
-			game::Dvar_SetInt(game::Dvar_FindVar("party_maxplayers"), sv_maxclients);
-			game::Dvar_SetBool(game::Dvar_FindVar("xblive_privatematch"), private_match);
+			set_match_settings(sv_maxclients, private_match);
 
 			update_usermap(mapname);
 
@@ -328,7 +330,7 @@ namespace party
 			return;
 		}
 
-		const auto* frontend_scene = game::Dvar_FindVar("frontEndSceneEnabled");
+		static const auto* frontend_scene = game::Dvar_FindVar("frontEndSceneEnabled");
 		if (game::Com_FrontEnd_IsInFrontEnd() && (!frontend_scene || frontend_scene->current.enabled) && !game::Com_FrontEndScene_IsLoaded())
 		{
 			console::error("The menu is still loading, try again in a moment.\n");
@@ -351,7 +353,8 @@ namespace party
 
 		if (game::Com_FrontEnd_IsInFrontEnd())
 		{
-			perform_game_initialization(game::Dvar_FindVar("party_maxplayers")->current.integer);
+			static const auto* party_maxplayers = game::Dvar_FindVar("party_maxplayers");
+			perform_game_initialization(party_maxplayers->current.integer);
 		}
 
 		command::execute(utils::string::va("seta ui_mapname %s", mapname.data()), true);
@@ -574,6 +577,8 @@ namespace party
 
 			network::on("getInfo", [](const game::netadr_t& target, const std::string_view& data)
 			{
+				static const auto* xblive_privatematch = game::Dvar_FindVar("xblive_privatematch");
+
 				const auto* session = get_host_session_info();
 				const auto running = game::SV_Loaded() && !game::Com_FrontEndScene_IsActive();
 
@@ -588,7 +593,7 @@ namespace party
 				info.set("protocol", utils::string::va("%i", PROTOCOL));
 				info.set("playmode", utils::string::va("%i", game::Com_GameMode_GetActiveGameMode()));
 				info.set("sv_running", utils::string::va("%i", running));
-				info.set("privatematch", utils::string::va("%i", get_dvar_bool("xblive_privatematch")));
+				info.set("privatematch", utils::string::va("%i", xblive_privatematch->current.enabled));
 				info.set("sessioninfo", session && running ? to_hex(session, sizeof(*session)) : "");
 
 				network::send(target, "infoResponse", info.build(), '\n');

@@ -23,7 +23,7 @@ namespace rcon
 
 		void send_print(const game::netadr_t& target, std::string_view text)
 		{
-			constexpr std::size_t max_text_size = 1200;
+			const std::size_t max_text_size = 1200;
 			static_assert(max_text_size + 10 <= network::max_packet_size);
 
 			do
@@ -161,7 +161,7 @@ namespace rcon
 
 		void execute_remote_command(const game::netadr_t& from, const std::string_view& data)
 		{
-			const auto* rcon_password = game::Dvar_FindVar("rcon_password");
+			static const auto* rcon_password = game::Dvar_FindVar("rcon_password");
 			if (!rcon_password || !rcon_password->current.string || !*rcon_password->current.string)
 			{
 				return;

@@ -120,7 +120,8 @@ namespace patches
 
 		const char* live_get_local_client_name()
 		{
-			return game::Dvar_FindVar("name")->current.string;
+			static const auto* name = game::Dvar_FindVar("name");
+			return name->current.string;
 		}
 
 		utils::hook::detour sv_update_user_info_hook;

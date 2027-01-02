@@ -35,7 +35,7 @@ namespace game
             return true;
         }
 
-        const auto* sv_cheats = Dvar_FindVar("sv_cheats");
+        static const auto* sv_cheats = Dvar_FindVar("sv_cheats");
         if (!sv_cheats || !sv_cheats->current.enabled)
         {
             if (print && client_num >= 0)

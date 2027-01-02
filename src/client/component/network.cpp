@@ -193,7 +193,7 @@ namespace network
 	{
 		SOCKET open_ip_socket_stub(const char* ip, const int port)
 		{
-			constexpr auto default_port = 26016;
+			const auto default_port = 26016;
 			static const auto* net_port = game::Dvar_RegisterInt("net_port", default_port, 1, std::numeric_limits<uint16_t>::max(),
 				game::DVAR_FLAG_NONE, "UDP port of the game");
 

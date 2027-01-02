@@ -193,11 +193,9 @@ namespace auth
 
 	namespace
 	{
-		constexpr auto invalid_address_handle = std::numeric_limits<unsigned int>::max();
-
 		std::string get_password()
 		{
-			const auto* password = game::Dvar_FindVar("password");
+			static const auto* password = game::Dvar_FindVar("password");
 			return password && password->current.string && *password->current.string ? password->current.string : "0";
 		}
 
@@ -223,7 +221,7 @@ namespace auth
 				return;
 			}
 
-			if (from->addrHandleIndex == invalid_address_handle)
+			if (from->addrHandleIndex == std::numeric_limits<unsigned int>::max())
 			{
 				network::send(*from, "error", "EXE/ERR_UNREGISTERED_CONNECTION", '\n');
 				return;
@@ -235,7 +233,7 @@ namespace auth
 
 	uint64_t get_guid()
 	{
-		constexpr auto guid_base = 0x1100000000000000ull;
+		const auto guid_base = 0x1100000000000000ull;
 
 		if (game::environment::is_dedi())
 		{

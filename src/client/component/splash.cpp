@@ -24,8 +24,7 @@ namespace splash
 
 		void disable_native_splash()
 		{
-			constexpr std::uint8_t opcode_ret = 0xC3;
-			utils::hook::set<std::uint8_t>(reinterpret_cast<std::size_t>(game::Sys_CreateSplashWindow.get()), opcode_ret);
+			utils::hook::set<std::uint8_t>(reinterpret_cast<std::size_t>(game::Sys_CreateSplashWindow.get()), 0xC3);
 		}
 
 		HANDLE load_image_a(HINSTANCE a1, LPCSTR a2, UINT a3, int a4, int a5, UINT a6)

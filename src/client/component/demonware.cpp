@@ -25,8 +25,10 @@ namespace demonware
 {
 	namespace
 	{
-		constexpr auto auth_server_name = "iw8-mod-auth.demonware.net";
-		constexpr auto lobby_server_name = "iw8-mod-lobby.demonware.net";
+		const auto* auth_server_name = "iw8-mod-auth.demonware.net";
+		const auto* lobby_server_name = "iw8-mod-lobby.demonware.net";
+
+		utils::hook::detour net_start_hook;
 
 		std::atomic_bool exit_server;
 		std::thread server_thread;
@@ -462,7 +464,6 @@ namespace demonware
 			return 3074;
 		}
 
-		utils::hook::detour net_start_hook;
 		bool net_start_stub(game::demonware::bdNetImpl* net, game::demonware::bdNetStartParams* params)
 		{
 			params->m_overridePublicAddr.sin_family = AF_INET;
@@ -478,9 +479,8 @@ namespace demonware
 
 		int discard_event_log(void* task, const void*, unsigned int, unsigned int, const void*)
 		{
-			constexpr auto event_log_sent = 1;
 			utils::hook::invoke<void>(0x1412A9F50, task);
-			return event_log_sent;
+			return 1;
 		}
 	}
 

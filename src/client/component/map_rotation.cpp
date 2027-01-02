@@ -66,8 +66,8 @@ namespace map_rotation
 
 		void change_process_priority()
 		{
-			const auto* dvar = game::Dvar_FindVar("sv_autoPriority");
-			if (!dvar || !dvar->current.enabled)
+			static const auto* sv_autoPriority = game::Dvar_FindVar("sv_autoPriority");
+			if (!sv_autoPriority || !sv_autoPriority->current.enabled)
 			{
 				return;
 			}

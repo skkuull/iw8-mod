@@ -18,7 +18,7 @@ namespace timescale
 
 			if (game::Com_GameMode_SupportsFeature(game::Com_GameMode_Feature::FEATURE_TIMESCALE, game::GameModeType::GAME_MODE_MP))
 			{
-				auto com_timescale = game::Dvar_FindVar("LNOTRKNRPS");
+				static auto* com_timescale = game::Dvar_FindVar("LNOTRKNRPS");
 				game::Dvar_SetFloat(com_timescale, 1.0f);
 			}
 		}
@@ -32,8 +32,8 @@ namespace timescale
 			{
 				if (endTimescale == startTimescale)
 				{
-					auto com_timescale2 = game::Dvar_FindVar("LNOTRKNRPS");
-					game::Dvar_SetFloat(com_timescale2, endTimescale);
+					static auto* com_timescale = game::Dvar_FindVar("LNOTRKNRPS");
+					game::Dvar_SetFloat(com_timescale, endTimescale);
 				}
 			}
 		}

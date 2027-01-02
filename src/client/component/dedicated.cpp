@@ -17,12 +17,9 @@ namespace dedicated
 {
 	namespace
 	{
-		constexpr std::uint8_t opcode_ret = 0xC3;
-		constexpr std::uint8_t opcode_jmp_short = 0xEB;
-
 		void disable_function(const std::size_t address)
 		{
-			utils::hook::set<std::uint8_t>(address, opcode_ret);
+			utils::hook::set<std::uint8_t>(address, 0xC3);
 		}
 
 		template <typename T>
@@ -62,10 +59,10 @@ namespace dedicated
 
 		bool are_server_fences_complete()
 		{
-			constexpr auto playlists_pending = 1u << 2;
-			constexpr auto patch_manifest_pending = 1u << 16;
-			constexpr auto daily_login_pending = 1u << 19;
-			constexpr auto client_only_fences = playlists_pending | patch_manifest_pending | daily_login_pending;
+			const auto playlists_pending = 1u << 2;
+			const auto patch_manifest_pending = 1u << 16;
+			const auto daily_login_pending = 1u << 19;
+			const auto client_only_fences = playlists_pending | patch_manifest_pending | daily_login_pending;
 
 			return (game::Live_SyncOnlineDataFlags(0) & ~client_only_fences) == 0;
 		}
@@ -98,7 +95,6 @@ namespace dedicated
 
 		void update_server_state()
 		{
-			constexpr auto restart_count_bits = 4;
 			static auto running_level = -1;
 
 			if (!party::is_server_running())
@@ -108,13 +104,16 @@ namespace dedicated
 				return;
 			}
 
+			static const auto* sv_hostname = game::Dvar_FindVar("sv_hostname");
+
 			const std::string mapname = game::Dvar_FindVar("mapname")->current.string;
 			const std::string gametype = game::Dvar_FindVar("g_gametype")->current.string;
-			const auto hostname = utils::string::strip(game::Dvar_FindVar("sv_hostname")->current.string);
+			const auto hostname = utils::string::strip(sv_hostname->current.string);
 			const auto max_clients = static_cast<int>(*game::svs_numclients);
 
 			console::set_title(utils::string::va("%s on %s (%i/%i)", hostname.data(), mapname.data(), party::get_client_count(), max_clients));
 
+			const auto restart_count_bits = 4;
 			const auto level = *game::sv_serverId_value >> restart_count_bits;
 			if (running_level != level)
 			{
@@ -149,7 +148,7 @@ namespace dedicated
 
 		void disable_gpu_hang_detection()
 		{
-			utils::hook::set<std::uint8_t>(0x1412D0A20, opcode_jmp_short);
+			utils::hook::set<std::uint8_t>(0x1412D0A20, 0xEB);
 		}
 
 		void disable_renderer()
@@ -193,7 +192,7 @@ namespace dedicated
 		{
 			utils::hook::nop(0x1418D9F34, 2);
 			utils::hook::nop(0x1418D9FC3, 2);
-			utils::hook::set<std::uint8_t>(0x1418D9C4F, opcode_jmp_short);
+			utils::hook::set<std::uint8_t>(0x1418D9C4F, 0xEB);
 			utils::hook::jump(0x1418D9B45, 0x1418D9BDD);
 			utils::hook::jump(0x1418D9D0B, 0x1418D9E95);
 
@@ -211,8 +210,7 @@ namespace dedicated
 
 		void write_null_texture_views(const void*, const void*, void* views)
 		{
-			constexpr auto views_size = 0x40;
-			std::memcpy(views, reinterpret_cast<const void*>(0x14732FB20), views_size);
+			std::memcpy(views, reinterpret_cast<const void*>(0x14732FB20), 0x40);
 		}
 
 		void skip_texture_creation()
@@ -228,7 +226,7 @@ namespace dedicated
 
 		void skip_safe_mode_dialog()
 		{
-			utils::hook::set<std::uint8_t>(0x1413FF3D7, opcode_jmp_short);
+			utils::hook::set<std::uint8_t>(0x1413FF3D7, 0xEB);
 		}
 
 		void free_upload_memory_without_gpu_wait()
@@ -248,9 +246,12 @@ namespace dedicated
 
 		void add_client_at_accepted_address_stub(game::netadr_t* from, const unsigned int client_num)
 		{
-			game::netadr_t accepted_address{};
-			game::NetConnection_GetNetadr(&game::svs_clients[client_num]->clientConnection, &accepted_address);
-			from->addrHandleIndex = accepted_address.addrHandleIndex;
+			if (from->type != game::NA_LOOPBACK)
+			{
+				game::netadr_t accepted_address{};
+				game::NetConnection_GetNetadr(&game::svs_clients[client_num]->clientConnection, &accepted_address);
+				from->addrHandleIndex = accepted_address.addrHandleIndex;
+			}
 
 			game::SvClientMP_AddClientAtAddress(from, client_num);
 		}
@@ -287,8 +288,7 @@ namespace dedicated
 				return;
 			}
 
-			constexpr auto max_clients = 18;
-			dvars::override::register_int("party_maxplayers", max_clients, 1, max_clients, game::DVAR_FLAG_NONE);
+			dvars::override::register_int("party_maxplayers", 18, 1, 18, game::DVAR_FLAG_NONE);
 
 			scheduler::once([]()
 			{

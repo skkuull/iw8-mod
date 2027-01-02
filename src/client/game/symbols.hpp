@@ -311,6 +311,10 @@ namespace game
 	WEAK symbol<void()> GScr_ExitLevel{ 0x141262D80 };
 	WEAK symbol<void(short* ent)> GScr_AddEntity{ 0x1412578A0 };
 	WEAK symbol<scrContext_t* ()> ScriptContext_Server{ 0x1412E0E70 };
+	WEAK symbol<unsigned int(scrContext_t* scrContext, const char* filename, unsigned int name)> Scr_GetFunctionHandle{ 0x141317270 };
+	WEAK symbol<void(scrContext_t* scrContext)> Scr_EndLoadScripts{ 0x141316FE0 };
+	WEAK symbol<unsigned int(scrContext_t* scrContext, int handle, unsigned int paramcount)> Scr_ExecThread{ 0x1413238F0 };
+	WEAK symbol<void(scrContext_t* scrContext, unsigned int handle)> Scr_FreeThread{ 0x1413242E0 };
 	WEAK symbol<void(scrContext_t* scrContext, const char* value)> Scr_AddString{ 0x141322D90 };
 	WEAK symbol<void(scrContext_t* scrContext, int value)> Scr_AddInt{ 0x141322B60 };
 	WEAK symbol<void(scrContext_t* scrContext)> GScr_IsUsingMatchRulesData{ 0x141268170 };

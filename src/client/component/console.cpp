@@ -23,6 +23,10 @@ namespace console
 {
 	namespace
 	{
+		utils::hook::detour printf_hook;
+
+		std::recursive_mutex print_mutex;
+
 		HANDLE get_stream_handle(FILE* stream)
 		{
 			return reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stream)));
@@ -47,7 +51,7 @@ namespace console
 
 		bool is_online_service_chatter(const std::string& line)
 		{
-			static constexpr std::array chatter
+			static const std::array chatter
 			{
 				"[BNET]", "OnlineStorage:", "CreateTask", "ResolveTask", "Store download", "FenceManager_Frame",
 				"FavoriteFriends_", "friends list", "XPak_AddPackFile", "xpak is missing", ".xpak) does not exist",
@@ -60,8 +64,6 @@ namespace console
 			});
 		}
 
-		std::recursive_mutex print_mutex;
-		utils::hook::detour printf_hook;
 		template <typename... Args>
 		int invoke_printf(const char* fmt, Args&&... args)
 		{
