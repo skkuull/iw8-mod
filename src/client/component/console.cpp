@@ -44,7 +44,6 @@ namespace console
 
 		void protect_streams_from_other_modules()
 		{
-			share_duplicated_handle(STD_INPUT_HANDLE, stdin);
 			share_duplicated_handle(STD_OUTPUT_HANDLE, stdout);
 			share_duplicated_handle(STD_ERROR_HANDLE, stderr);
 		}
