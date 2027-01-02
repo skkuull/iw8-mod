@@ -216,10 +216,10 @@ namespace dedicated
 		{
 			utils::hook::nop(0x1418D9F34, 2);
 			utils::hook::nop(0x1418D9FC3, 2);
-			utils::hook::set<std::uint8_t>(0x1418D9C4F, 0xEB);
 			utils::hook::jump(0x1418D9B45, 0x1418D9BDD);
-			utils::hook::jump(0x1418D9D0B, 0x1418D9E95);
 
+			utils::hook::jump(0x1418D9C30, write_null_buffer, true);
+			utils::hook::jump(0x1418D9CD0, write_null_rw_buffer, true);
 			utils::hook::jump(0x1418DAAE0, write_null_buffer, true);
 			utils::hook::jump(0x1418DABF0, write_null_rw_buffer, true);
 
