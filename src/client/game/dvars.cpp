@@ -132,13 +132,21 @@ namespace dvars
 
 	std::string dvar_get_name(const game::dvar_t* dvar)
 	{
-		auto offset = dvar_names.find(dvar);
-		if (offset != dvar_names.end())
+		const auto offset = dvar_names.find(dvar);
+		const auto* registered = offset != dvar_names.end() ? offset->second.data() : nullptr;
+
+		// the game registers its own dvars under their obfuscated name, so look up the real one
+		const auto* key = registered ? registered : (dvar ? dvar->name : nullptr);
+		if (key)
 		{
-			return offset->second;
+			const auto* real_name = game::Dvar_DevGetUnobfuscatedName(key);
+			if (real_name && *real_name && std::strcmp(real_name, key) != 0)
+			{
+				return real_name;
+			}
 		}
 
-		return "";
+		return registered ? registered : "";
 	}
 
 	void dvar_set_name(const game::dvar_t* dvar, const std::string& name)
