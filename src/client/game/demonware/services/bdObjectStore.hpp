@@ -6,9 +6,13 @@ namespace demonware
 	{
 	public:
 		bdObjectStore();
+
 	private:
-		void get_objects(service_server* server, byte_buffer* buffer) const;
-		void upload_objects(service_server* server, byte_buffer* buffer) const;
-		void publisher_metadata(service_server* server, byte_buffer* buffer) const;
+		void getUserObjects(service_server* server, byte_buffer* buffer) const;
+		void uploadUserObjects(service_server* server, byte_buffer* buffer) const;
+		void getPublisherObjectMetadata(service_server* server, byte_buffer* buffer) const;
+		void getPublisherObjects(service_server* server, byte_buffer* buffer) const;
+
+		void get_objects(service_server* server, byte_buffer* buffer, bool user_objects) const;
 	};
 }

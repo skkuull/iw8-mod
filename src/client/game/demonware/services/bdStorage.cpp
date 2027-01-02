@@ -2,9 +2,9 @@
 #include "../dw_include.hpp"
 #include "bdStorage.hpp"
 #include "../account.hpp"
-#include "../servers/publisher_server.hpp"
 
 #include <utils/io.hpp>
+#include <utils/nt.hpp>
 #include <utils/cryptography.hpp>
 
 namespace demonware
@@ -25,6 +25,28 @@ namespace demonware
 			if (!valid_name(context) || !valid_name(filename)) throw std::runtime_error("Invalid storage filename");
 			return storage_path() / context / filename;
 		}
+	}
+
+	std::optional<std::string> load_publisher_file(const std::string& name)
+	{
+		static const std::unordered_map<std::string, int> resources
+		{
+			{"unified_large_playlist_tu19.aggr", DW_PLAYLIST},
+		};
+
+		const auto found = resources.find(name);
+		if (found == resources.end())
+		{
+			return {};
+		}
+
+		auto content = utils::nt::load_resource(found->second);
+		if (content.empty())
+		{
+			return {};
+		}
+
+		return content;
 	}
 
 	bdStorage::bdStorage() : service(10, "bdStorage")

@@ -2,17 +2,21 @@
 #include "../dw_include.hpp"
 #include "bdREST.hpp"
 #include "../protobuf.hpp"
-#include "../account.hpp"
-#include <utils/io.hpp>
 
 namespace demonware
 {
 	namespace
 	{
+		constexpr uint64_t method_get = 0x474554; // "GET"
+		constexpr uint64_t method_put = 0x505554; // "PUT"
+
 		class rest_result final : public bdTaskResult
 		{
 		public:
-			rest_result(unsigned status, std::string body) : status_(status), body_(std::move(body)) {}
+			rest_result(const unsigned status, std::string body) : status_(status), body_(std::move(body))
+			{
+			}
+
 			void serialize(byte_buffer* buffer) override
 			{
 				std::string header, content_type;
@@ -23,24 +27,50 @@ namespace demonware
 				protobuf::number(header, 302, 1); // JSON response body format
 				protobuf::number(header, 400, 0);
 				protobuf::bytes(header, 1000, {});
-				// bdRESTResponseMessage::initFromBuffer: version, header blob,
-				// has-body flag, then a separate body blob (not a struct HTTP reply).
+
+				// bdRESTResponseMessage::initFromBuffer: version, header blob, has-body flag, body blob
 				buffer->write_uint32(1);
 				buffer->write_blob(header);
 				buffer->write_bool(true);
 				buffer->write_blob(body_);
 			}
+
 		private:
 			unsigned status_;
 			std::string body_;
 		};
 
-		void respond(service_server* server, uint8_t task, unsigned status, std::string body)
+		// there is no social backend, so friends, presence and the player lists are all empty
+		std::pair<unsigned, std::string> get_response(const std::string& service_name, const uint64_t method, const std::string& url, const std::string& user)
 		{
-			auto result = std::make_unique<rest_result>(status, std::move(body));
-			auto reply = server->create_reply(task);
-			reply.add(result);
-			reply.send();
+			if (service_name == "UserPresence" && method == method_put && url == "/v2/users/" + user + "/presence/")
+			{
+				return {200, R"({"errorUsers":[]})"};
+			}
+
+			if (method != method_get)
+			{
+				return {501, R"({"error":{"name":"Error:ServerError:NotImplemented"}})"};
+			}
+
+			if (service_name == "UserLists")
+			{
+				const auto prefix = "/v1/user/" + user + "/list/";
+				for (const auto* list : {"recentPlayers/", "blocklistPlayers/", "mutedPlayers/"})
+				{
+					if (url == prefix + list)
+					{
+						return {200, R"({"pageToken":"","userList":[]})"};
+					}
+				}
+			}
+
+			if (service_name == "Friends" && (url == "/v1/friends/" + user + "/" || url == "/v1/friends/" + user + "/pending/"))
+			{
+				return {200, R"({"context":"5800","page":"","users":[]})"};
+			}
+
+			return {404, R"({"error":{"name":"Error:ClientError:NotFound"}})"};
 		}
 	}
 
@@ -52,74 +82,34 @@ namespace demonware
 	void bdREST::request(service_server* server, byte_buffer* buffer) const
 	{
 		uint32_t version{};
-		std::string data, request_body;
+		std::string data, body;
 		bool has_body{};
-		if (!buffer->read_uint32(&version) || version != 1 || !buffer->read_blob(&data, 1048576) ||
-			!buffer->read_bool(&has_body) || !buffer->read_blob(&request_body, 1048576) ||
-			(!has_body && !request_body.empty()) || !buffer->has_only_zero_padding())
-			throw std::runtime_error("Malformed REST request envelope");
-		const protobuf::message request(data);
-		const protobuf::message routing(request.string(1));
-		const auto service_name = routing.string(300);
-		auto url = request.string(11);
-		if (url.size() > 8192) throw std::runtime_error("REST URL too long");
-		const auto query = url.find('?');
-		url.resize(query == std::string::npos ? url.size() : query);
-		const auto user = "bnet-" + std::to_string(server->user_id());
-		uint64_t method{};
-		for (const auto& field : request.fields()) if (field.tag == 10 && field.wire == 0) method = field.number;
-		if (service_name == "UserPresence" && method == 0x505554 && url == "/v2/users/" + user + "/presence/")
+		if (!buffer->read_uint32(&version) || !buffer->read_blob(&data) || !buffer->read_bool(&has_body) || !buffer->read_blob(&body))
 		{
-			rapidjson::Document presence;
-			presence.Parse(request_body.data(), request_body.size());
-			if (!has_body || presence.HasParseError() || !presence.IsObject() ||
-				!presence.HasMember("online") || !presence["online"].IsBool() ||
-				!presence.HasMember("platform") || !presence["platform"].IsString())
-				throw std::runtime_error("Malformed presence update");
-			if (!utils::io::write_file((storage_path() / "social" / "presence.json").string(), request_body))
-				throw std::runtime_error("Could not save presence update");
-			respond(server, this->task_id(), 200, "{\"errorUsers\":[]}");
-			return;
-		}
-		if (method != 0x474554)
-		{
-			respond(server, this->task_id(), 501, "{\"error\":{\"name\":\"Error:ServerError:NotImplemented\"}}");
-			return;
+			throw std::runtime_error("Malformed REST request");
 		}
 
-		std::string body;
-		std::filesystem::path saved;
-		if (service_name == "UserLists")
+		const protobuf::message request(data);
+		const protobuf::message routing(request.string(1));
+
+		uint64_t method{};
+		for (const auto& field : request.fields())
 		{
-			const auto prefix = "/v1/user/" + user + "/list/";
-			if (url.starts_with(prefix))
+			if (field.tag == 10 && field.wire == 0)
 			{
-				const auto name = url.substr(prefix.size());
-				if (name == "recentPlayers/" || name == "blocklistPlayers/" || name == "mutedPlayers/")
-				{
-					body = "{\"pageToken\":\"\",\"userList\":[]}";
-					saved = storage_path() / "social" / (name.substr(0, name.size() - 1) + ".json");
-				}
+				method = field.number;
 			}
 		}
-		else if (service_name == "Friends" && (url == "/v1/friends/" + user + "/" || url == "/v1/friends/" + user + "/pending/"))
-		{
-			body = "{\"context\":\"5800\",\"page\":\"\",\"users\":[]}";
-			saved = storage_path() / "social" / (url.ends_with("/pending/") ? "pending.json" : "friends.json");
-		}
-		if (body.empty())
-		{
-			respond(server, this->task_id(), 404, "{\"error\":{\"name\":\"Error:ClientError:NotFound\"}}");
-			return;
-		}
-		if (!saved.empty() && std::filesystem::exists(saved))
-		{
-			if (std::filesystem::file_size(saved) > 1048576 || !utils::io::read_file(saved.string(), &body))
-				throw std::runtime_error("Could not read social state");
-			rapidjson::Document json;
-			json.Parse(body.data(), body.size());
-			if (json.HasParseError() || !json.IsObject()) throw std::runtime_error("Invalid saved social state");
-		}
-		respond(server, this->task_id(), 200, std::move(body));
+
+		auto url = request.string(11);
+		url.resize(std::min(url.find('?'), url.size()));
+
+		const auto user = "bnet-" + std::to_string(server->user_id());
+		auto [status, response] = get_response(routing.string(300), method, url, user);
+
+		auto result = std::make_unique<rest_result>(status, std::move(response));
+		auto reply = server->create_reply(this->task_id());
+		reply.add(result);
+		reply.send();
 	}
 }

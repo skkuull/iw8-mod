@@ -6,9 +6,8 @@ namespace demonware
 	{
 	public:
 		bdABTesting();
+
 	private:
-		struct enrollment { std::string token; uint64_t expires{}; };
-		mutable std::unordered_map<uint64_t, enrollment> enrollments_;
 		void enroll(service_server* server, byte_buffer* buffer) const;
 	};
 }

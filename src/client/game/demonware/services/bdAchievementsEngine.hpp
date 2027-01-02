@@ -6,8 +6,9 @@ namespace demonware
 	{
 	public:
 		bdAchievementsEngine();
+
 	private:
-		void get_states(service_server* server, byte_buffer* buffer) const;
-		void get_user_state(service_server* server, byte_buffer* buffer) const;
+		void getAchievementStates(service_server* server, byte_buffer* buffer) const;
+		void getUserState(service_server* server, byte_buffer* buffer) const;
 	};
 }

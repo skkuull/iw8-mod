@@ -3,6 +3,9 @@
 
 namespace demonware
 {
+	// The publisher files embedded as resources, by the name the game asks for
+	std::optional<std::string> load_publisher_file(const std::string& name);
+
 	// Service 10. Serves the publisher files embedded as resources (the playlist)
 	// and stores per-user files under the local players directory.
 	class bdStorage final : public service

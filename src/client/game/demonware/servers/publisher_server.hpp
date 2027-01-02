@@ -2,9 +2,13 @@
 
 namespace demonware
 {
-	std::optional<std::string> load_publisher_file(const std::string& name);
-	std::string publish_content(const std::string& context, const std::string& name, const std::string& content);
-	std::string publisher_authorization();
-	void frame_publisher_server();
-	void stop_publisher_server();
+	// The game downloads publisher objects (the playlist) over its own HTTP stack, which our
+	// socket hooks don't see, so they're served from a real listener on the loopback address
+	namespace publisher_server
+	{
+		std::string get_url(const std::string& context, const std::string& name);
+
+		void frame();
+		void stop();
+	}
 }

@@ -33,12 +33,20 @@ namespace demonware
 		reply.send_struct();
 	}
 
-	inline void send_http_reply(service_server* server, const uint8_t task, const std::string& body, const unsigned status = 200)
+	inline void send_http_reply(service_server* server, const uint8_t task, const std::string& body, const unsigned status = 200,
+		const std::string& authorization = {})
 	{
 		std::string header, response;
 		protobuf::bytes(header, 1, "Content-Length");
 		protobuf::bytes(header, 2, std::to_string(body.size()));
 		protobuf::bytes(response, 1, header);
+		if (!authorization.empty())
+		{
+			header.clear();
+			protobuf::bytes(header, 1, "Authorization");
+			protobuf::bytes(header, 2, authorization);
+			protobuf::bytes(response, 1, header);
+		}
 		protobuf::number(response, 2, status);
 		protobuf::bytes(response, 3, body);
 		send_structured_reply(server, task, std::move(response));

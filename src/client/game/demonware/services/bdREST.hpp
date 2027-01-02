@@ -6,6 +6,7 @@ namespace demonware
 	{
 	public:
 		bdREST();
+
 	private:
 		void request(service_server* server, byte_buffer* buffer) const;
 	};

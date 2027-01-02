@@ -14,10 +14,7 @@
 #include "game/demonware/servers/lobby_server.hpp"
 #include "game/demonware/servers/auth3_server.hpp"
 #include "game/demonware/servers/stun_server.hpp"
-#include "game/demonware/servers/stun_listener.hpp"
 #include "game/demonware/servers/umbrella_server.hpp"
-#include "game/demonware/servers/qos_server.hpp"
-#include "game/demonware/servers/relay_server.hpp"
 #include "game/demonware/servers/publisher_server.hpp"
 #include "game/demonware/server_registry.hpp"
 
@@ -37,7 +34,6 @@ namespace demonware
 		utils::concurrency::container<std::unordered_map<SOCKET, tcp_server*>> socket_map;
 		server_registry<tcp_server> tcp_servers;
 		server_registry<udp_server> udp_servers;
-		stun_listener stun_endpoint;
 
 		tcp_server* find_server(const SOCKET socket)
 		{
@@ -123,10 +119,7 @@ namespace demonware
 			{
 				tcp_servers.frame();
 				udp_servers.frame();
-				stun_endpoint.frame();
-				frame_local_qos();
-				frame_relay();
-				frame_publisher_server();
+				publisher_server::frame();
 				std::this_thread::sleep_for(1ms);
 			}
 		}
@@ -147,12 +140,6 @@ namespace demonware
 			return server;
 		}
 
-		uint32_t get_server_address(const char* name, base_server* server)
-		{
-			// STUN hosts resolve to the real loopback UDP listener
-			return udp_servers.find(name) ? stun_endpoint.address() : server->get_address();
-		}
-
 		namespace io
 		{
 			int getaddrinfo_stub(const char* name, const char* service,
@@ -170,7 +157,7 @@ namespace demonware
 				const auto ai = utils::memory::get_allocator()->allocate<addrinfo>();
 
 				address->sin_family = AF_INET;
-				address->sin_addr.s_addr = get_server_address(name, server);
+				address->sin_addr.s_addr = server->get_address();
 				address->sin_port = service ? htons(static_cast<u_short>(strtoul(service, nullptr, 10))) : 0;
 
 				ai->ai_family = AF_INET;
@@ -246,7 +233,7 @@ namespace demonware
 				}
 
 				static thread_local in_addr address{};
-				address.s_addr = get_server_address(name, server);
+				address.s_addr = server->get_address();
 
 				static thread_local in_addr* addr_list[2]{};
 				addr_list[0] = &address;
@@ -478,13 +465,12 @@ namespace demonware
 		utils::hook::detour net_start_hook;
 		bool net_start_stub(void* net, void* parameters)
 		{
-			// Bind the native STUN service to our local listener port, leaving native startup intact
-			auto& port = *reinterpret_cast<uint16_t*>(static_cast<char*>(parameters) + 0x20);
-			const auto previous = port;
-			port = stun_endpoint.port();
-			const auto result = net_start_hook.invoke<bool>(net, parameters);
-			port = previous;
-			return result;
+			// bdNet skips STUN when bdNetStartParams carries a public address, so hand it the loopback one
+			auto* public_address = reinterpret_cast<sockaddr_in*>(static_cast<char*>(parameters) + 0x38);
+			public_address->sin_family = AF_INET;
+			public_address->sin_port = htons(*reinterpret_cast<uint16_t*>(static_cast<char*>(parameters) + 2));
+			public_address->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			return net_start_hook.invoke<bool>(net, parameters);
 		}
 	}
 
@@ -538,8 +524,6 @@ namespace demonware
 			utils::hook::jump(0x14212B210, get_lobby_address);
 			utils::hook::jump(0x14212B220, get_lobby_port);
 
-			stun_endpoint.start();
-			net_start_hook.create(0x14217B560, net_start_stub);
 
 			// bdLoginTaskAuthenticate::processAuthJSON verifies our response against this embedded key
 			const auto& key = auth_public_key();
@@ -551,6 +535,11 @@ namespace demonware
 			// Skip the content patch check, so a first launch doesn't download a patch and ask for a restart
 			utils::hook::set(0x1410527B0, 0xC301B0); // Online_PatchStreamer::DoWeHaveManifest: mov al, 1; ret
 			utils::hook::set(0x141053520, 0xC301B0); // Online_PatchStreamer::GetPatchingStatus: 1 (all files acquired, no restart)
+
+			// No datacenter QoS or UDP relay: report both as done, so their fences pass without servers
+			utils::hook::set(0x140F50D90, 0xC301B0); // Online_DcQos_IsComplete
+			utils::hook::set(0x1412BD870, 0xC301B0); // NET_IsRelayStarted
+			net_start_hook.create(0x14217B560, net_start_stub); // bdNetImpl::start
 
 			utils::hook::copy_string(0x14269C6B0, "http://%s:%d/auth/");
 			utils::hook::copy_string(0x1426A8E08, "http://uno.demonware.net");
@@ -571,10 +560,7 @@ namespace demonware
 				server_thread.join();
 			}
 
-			stop_relay();
-			stop_local_qos();
-			stop_publisher_server();
-			stun_endpoint.stop();
+			publisher_server::stop();
 		}
 	};
 }
